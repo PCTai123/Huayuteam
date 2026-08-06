@@ -60,8 +60,14 @@ window.addEventListener('DOMContentLoaded', async () => {
         });
 
         // Enter key on login inputs
-        document.getElementById('loginCode').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') document.getElementById('loginForm').requestSubmit();
+        const loginInputs = ['loginName', 'loginCode', 'loginPassword'];
+        loginInputs.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') document.getElementById('loginForm').requestSubmit();
+                });
+            }
         });
 
     } catch (err) {
@@ -71,12 +77,12 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ============================================================
-// AUTH - LOGIN BY NAME + MEMBER_CODE
+// AUTH - LOGIN BY NAME + PASSWORD
 // ============================================================
 async function handleLogin(event) {
     event.preventDefault();
     const nameInput = document.getElementById('loginName').value.trim();
-    const codeInput = document.getElementById('loginCode').value.trim().toUpperCase();
+    const passwordInput = document.getElementById('loginPassword').value;
     const errorEl = document.getElementById('loginError');
     const btn = document.getElementById('loginBtn');
 
@@ -86,49 +92,35 @@ async function handleLogin(event) {
     showLoading(true);
 
     try {
-        // Step 1: Look up profile by member_code using RPC (bypasses RLS)
+        // Step 1: Look up profile by full_name using RPC (bypasses RLS)
         const { data: profileData, error: rpcError } = await supabaseClient
-            .rpc('get_profile_by_code', { p_member_code: codeInput });
+            .rpc('get_profile_by_name', { p_full_name: nameInput });
 
         if (rpcError) throw rpcError;
 
         if (!profileData || profileData.length === 0) {
-            throw new Error('Ma thanh vien khong dung. Vui long kiem tra lai.');
+            throw new Error('Ten khong ton tai. Vui long kiem tra lai.');
         }
 
         const profile = profileData[0];
 
-        // Step 2: Verify full_name matches (case insensitive, partial match on last name)
-        const profileNameLower = (profile.full_name || '').toLowerCase().trim();
-        const inputNameLower = nameInput.toLowerCase().trim();
-
-        if (!profileNameLower.includes(inputNameLower) && !inputNameLower.includes(profileNameLower)) {
-            throw new Error('Ten khong khop voi ma thanh vien.');
+        // Step 1.5: Verify member_code
+        const codeInput = document.getElementById('loginCode').value.trim().toUpperCase();
+        if ((profile.member_code || '').toUpperCase() !== codeInput) {
+            throw new Error('Ma thanh vien khong dung. Vui long kiem tra lai.');
         }
 
-        // Step 3: Sign in with Supabase Auth using email + password
-        // Try multiple default passwords since we don't know which one was set
-        const defaultPasswords = ['HuayuHub123', 'Huayuteam123', codeInput];
-        let authData = null;
-        let lastAuthError = null;
-        
-        for (const password of defaultPasswords) {
-            const result = await supabaseClient.auth.signInWithPassword({
-                email: profile.email,
-                password: password
-            });
-            if (!result.error) {
-                authData = result.data;
-                break;
-            }
-            lastAuthError = result.error;
-        }
-        
-        if (!authData) {
-            throw new Error('Mat khau khong dung. Vui long lien he Admin de reset mat khau hoac kiem tra lai.');
+        // Step 2: Sign in with Supabase Auth using email + user password
+        const { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({
+            email: profile.email,
+            password: passwordInput
+        });
+
+        if (authError) {
+            throw new Error('Mat khau khong dung. Vui long kiem tra lai.');
         }
 
-        // Step 4: Load full user data
+        // Step 3: Load full user data
         await loadCurrentUser(profile.id);
 
         if (currentUser) {
@@ -137,10 +129,9 @@ async function handleLogin(event) {
         } else {
             throw new Error('Khong the tai thong tin nguoi dung.');
         }
-
     } catch (err) {
         console.error('Login error:', err);
-        errorEl.textContent = err.message || 'Dang nhap that bai. Vui long thu lai.';
+        errorEl.textContent = err.message;
     } finally {
         btn.disabled = false;
         btn.textContent = 'Dang Nhap';
@@ -1506,6 +1497,7 @@ function closeProfileModal() {
 
 function toggleProfileEdit() {
     const editSection = document.getElementById('profileEditSection');
+    const pwdSection = document.getElementById('passwordChangeSection');
     const isVisible = editSection.style.display !== 'none';
 
     if (!isVisible) {
@@ -1515,6 +1507,7 @@ function toggleProfileEdit() {
     }
 
     editSection.style.display = isVisible ? 'none' : 'block';
+    if (pwdSection) pwdSection.style.display = isVisible ? 'none' : 'block';
 }
 
 async function saveProfile() {
@@ -1842,9 +1835,11 @@ function loadSiteSettings() {
     // Load from localStorage for instant display
     const savedLogo = localStorage.getItem('huayu_site_logo');
     const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
+    const savedBg = localStorage.getItem('huayu_site_bg');
 
     applySiteLogo(savedLogo || '');
     applySiteTagline(savedTagline);
+    applySiteBackground(savedBg || '');
 
     // Also try to load from Supabase (if site_settings table exists)
     if (supabaseClient) {
@@ -1858,6 +1853,10 @@ function loadSiteSettings() {
                 if (settings.tagline) {
                     applySiteTagline(settings.tagline);
                     localStorage.setItem('huayu_site_tagline', settings.tagline);
+                }
+                if (settings.background_url) {
+                    applySiteBackground(settings.background_url);
+                    localStorage.setItem('huayu_site_bg', settings.background_url);
                 }
             }
         }).catch(() => {
@@ -1898,9 +1897,13 @@ function openSettingsModal() {
     const modal = document.getElementById('settingsModal');
     const savedLogo = localStorage.getItem('huayu_site_logo') || '';
     const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
+    const savedBg = localStorage.getItem('huayu_site_bg') || '';
 
     const preview = document.getElementById('settingsLogoPreview');
     if (preview) preview.src = savedLogo || '';
+
+    const bgPreview = document.getElementById('settingsBgPreview');
+    if (bgPreview) bgPreview.src = savedBg || '';
 
     const taglineInput = document.getElementById('settingsTaglineInput');
     if (taglineInput) taglineInput.value = savedTagline;
@@ -2004,6 +2007,93 @@ async function saveTagline() {
 
     applySiteTagline(newTagline);
     showToast('Da luu khau hieu website!', 'success');
+}
+
+async function handleBgUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        showToast('Vui long chon file anh (JPG, PNG, GIF).', 'error');
+        return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+        showToast('Anh nen qua lon. Vui long chon anh duoi 5MB.', 'error');
+        return;
+    }
+
+    showLoading(true);
+    try {
+        const fileExt = file.name.split('.').pop();
+        const fileName = `background/login_bg_${Date.now()}.${fileExt}`;
+
+        const { error: uploadError } = await supabaseClient.storage
+            .from('huayu-hub-assets')
+            .upload(fileName, file, { upsert: true });
+
+        if (uploadError) {
+            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
+                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
+                return;
+            }
+            throw uploadError;
+        }
+
+        const { data: urlData } = supabaseClient.storage
+            .from('huayu-hub-assets')
+            .getPublicUrl(fileName);
+
+        const publicUrl = urlData?.publicUrl;
+        if (!publicUrl) throw new Error('Khong the lay URL anh nen.');
+
+        // Save to localStorage
+        localStorage.setItem('huayu_site_bg', publicUrl);
+
+        // Try to save to Supabase
+        try {
+            await supabaseClient.from('site_settings').upsert({
+                id: 1,
+                background_url: publicUrl,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+        } catch (e) {
+            console.warn('site_settings table not available, using localStorage only.');
+        }
+
+        applySiteBackground(publicUrl);
+
+        // Update preview
+        const preview = document.getElementById('settingsBgPreview');
+        if (preview) preview.src = publicUrl;
+
+        showToast('Da cap nhat anh nen trang dang nhap!', 'success');
+    } catch (err) {
+        console.error('Background upload error:', err);
+        showToast('Loi tai anh nen: ' + err.message, 'error');
+    } finally {
+        showLoading(false);
+        event.target.value = '';
+    }
+}
+
+function applySiteBackground(bgUrl) {
+    let bgImg = document.getElementById('authBgImage');
+    if (!bgImg) {
+        bgImg = document.createElement('img');
+        bgImg.id = 'authBgImage';
+        bgImg.alt = '';
+        bgImg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;';
+        document.getElementById('authScreen')?.prepend(bgImg);
+    }
+    if (bgImg) {
+        if (bgUrl) {
+            bgImg.src = bgUrl;
+            bgImg.style.display = 'block';
+        } else {
+            bgImg.style.display = 'none';
+        }
+    }
 }
 
 // ============================================================

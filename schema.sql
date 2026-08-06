@@ -173,7 +173,44 @@ CREATE TRIGGER trg_activities BEFORE UPDATE ON public.extracurricular_activities
 
 
 -- ============================================================
--- 5. RLS - Row Level Security
+-- 5. RPC FUNCTIONS (khong bi RLS chan)
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION get_profile_by_code(p_member_code TEXT)
+RETURNS TABLE (
+    id UUID, member_code TEXT, email TEXT, full_name TEXT,
+    role TEXT, team TEXT, phone TEXT, birth_date DATE,
+    avatar_url TEXT, cover_url TEXT, bio TEXT, created_at TIMESTAMPTZ
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT p.id, p.member_code, p.email, p.full_name,
+           p.role, p.team, p.phone, p.birth_date,
+           p.avatar_url, p.cover_url, p.bio, p.created_at
+    FROM public.profiles p
+    WHERE p.member_code = p_member_code;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE OR REPLACE FUNCTION get_profile_by_name(p_full_name TEXT)
+RETURNS TABLE (
+    id UUID, member_code TEXT, email TEXT, full_name TEXT,
+    role TEXT, team TEXT, phone TEXT, birth_date DATE,
+    avatar_url TEXT, cover_url TEXT, bio TEXT, created_at TIMESTAMPTZ
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT p.id, p.member_code, p.email, p.full_name,
+           p.role, p.team, p.phone, p.birth_date,
+           p.avatar_url, p.cover_url, p.bio, p.created_at
+    FROM public.profiles p
+    WHERE LOWER(p.full_name) = LOWER(p_full_name);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+
+-- ============================================================
+-- 6. RLS - Row Level Security
 -- ============================================================
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -185,47 +222,75 @@ ALTER TABLE public.extracurricular_activities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_comments ENABLE ROW LEVEL SECURITY;
 
 -- PROFILES
+DROP POLICY IF EXISTS "profiles_select_all" ON public.profiles;
 CREATE POLICY "profiles_select_all" ON public.profiles FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "profiles_update_self" ON public.profiles;
 CREATE POLICY "profiles_update_self" ON public.profiles FOR UPDATE USING (auth.uid() = id);
+DROP POLICY IF EXISTS "profiles_update_founder" ON public.profiles;
 CREATE POLICY "profiles_update_founder" ON public.profiles FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'founder')
 );
-CREATE POLICY "profiles_insert_all"  ON public.profiles FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "profiles_insert_all" ON public.profiles;
+CREATE POLICY "profiles_insert_all" ON public.profiles FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
 
 -- POSTS
-CREATE POLICY "posts_select_all"  ON public.posts  FOR SELECT USING (auth.uid() IS NOT NULL);
-CREATE POLICY "posts_insert_all"  ON public.posts  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "posts_update_self"   ON public.posts  FOR UPDATE USING (author_id = auth.uid());
-CREATE POLICY "posts_delete_self"   ON public.posts  FOR DELETE USING (author_id = auth.uid());
+DROP POLICY IF EXISTS "posts_select_all" ON public.posts;
+CREATE POLICY "posts_select_all" ON public.posts FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "posts_insert_all" ON public.posts;
+CREATE POLICY "posts_insert_all" ON public.posts FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "posts_update_self" ON public.posts;
+CREATE POLICY "posts_update_self" ON public.posts FOR UPDATE USING (author_id = auth.uid());
+DROP POLICY IF EXISTS "posts_delete_self" ON public.posts;
+CREATE POLICY "posts_delete_self" ON public.posts FOR DELETE USING (author_id = auth.uid());
 
 -- POST COMMENTS
+DROP POLICY IF EXISTS "comments_select_all" ON public.post_comments;
 CREATE POLICY "comments_select_all" ON public.post_comments FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "comments_insert_all" ON public.post_comments;
 CREATE POLICY "comments_insert_all" ON public.post_comments FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "comments_update_self" ON public.post_comments;
 CREATE POLICY "comments_update_self" ON public.post_comments FOR UPDATE USING (author_id = auth.uid());
+DROP POLICY IF EXISTS "comments_delete_self" ON public.post_comments;
 CREATE POLICY "comments_delete_self" ON public.post_comments FOR DELETE USING (author_id = auth.uid());
 
 -- TASKS
-CREATE POLICY "tasks_select_all"  ON public.tasks FOR SELECT USING (auth.uid() IS NOT NULL);
-CREATE POLICY "tasks_insert_all"  ON public.tasks FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "tasks_update_all"  ON public.tasks FOR UPDATE USING (auth.uid() IS NOT NULL);
-CREATE POLICY "tasks_delete_all"  ON public.tasks FOR DELETE USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "tasks_select_all" ON public.tasks;
+CREATE POLICY "tasks_select_all" ON public.tasks FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "tasks_insert_all" ON public.tasks;
+CREATE POLICY "tasks_insert_all" ON public.tasks FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "tasks_update_all" ON public.tasks;
+CREATE POLICY "tasks_update_all" ON public.tasks FOR UPDATE USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "tasks_delete_all" ON public.tasks;
+CREATE POLICY "tasks_delete_all" ON public.tasks FOR DELETE USING (auth.uid() IS NOT NULL);
 
 -- CALENDAR EVENTS
+DROP POLICY IF EXISTS "events_select_all" ON public.calendar_events;
 CREATE POLICY "events_select_all" ON public.calendar_events FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "events_insert_all" ON public.calendar_events;
 CREATE POLICY "events_insert_all" ON public.calendar_events FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "events_update_all" ON public.calendar_events;
 CREATE POLICY "events_update_all" ON public.calendar_events FOR UPDATE USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "events_delete_all" ON public.calendar_events;
 CREATE POLICY "events_delete_all" ON public.calendar_events FOR DELETE USING (auth.uid() IS NOT NULL);
 
 -- ACTIVITIES
+DROP POLICY IF EXISTS "activities_select_all" ON public.extracurricular_activities;
 CREATE POLICY "activities_select_all" ON public.extracurricular_activities FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "activities_insert_all" ON public.extracurricular_activities;
 CREATE POLICY "activities_insert_all" ON public.extracurricular_activities FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "activities_update_all" ON public.extracurricular_activities;
 CREATE POLICY "activities_update_all" ON public.extracurricular_activities FOR UPDATE USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "activities_delete_all" ON public.extracurricular_activities;
 CREATE POLICY "activities_delete_all" ON public.extracurricular_activities FOR DELETE USING (auth.uid() IS NOT NULL);
 
 -- ACTIVITY COMMENTS
+DROP POLICY IF EXISTS "act_comments_select_all" ON public.activity_comments;
 CREATE POLICY "act_comments_select_all" ON public.activity_comments FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "act_comments_insert_all" ON public.activity_comments;
 CREATE POLICY "act_comments_insert_all" ON public.activity_comments FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "act_comments_update_self" ON public.activity_comments;
 CREATE POLICY "act_comments_update_self" ON public.activity_comments FOR UPDATE USING (author_id = auth.uid());
+DROP POLICY IF EXISTS "act_comments_delete_self" ON public.activity_comments;
 CREATE POLICY "act_comments_delete_self" ON public.activity_comments FOR DELETE USING (author_id = auth.uid());
 
 
@@ -310,10 +375,13 @@ CREATE TABLE IF NOT EXISTS public.site_settings (
 );
 
 ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "settings_select_all" ON public.site_settings;
 CREATE POLICY "settings_select_all" ON public.site_settings FOR SELECT USING (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "settings_update_founder" ON public.site_settings;
 CREATE POLICY "settings_update_founder" ON public.site_settings FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'founder')
 );
+DROP POLICY IF EXISTS "settings_insert_founder" ON public.site_settings;
 CREATE POLICY "settings_insert_founder" ON public.site_settings FOR INSERT WITH CHECK (
     EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'founder')
 );
@@ -330,18 +398,22 @@ INSERT INTO storage.buckets (id, name, public) VALUES ('huayu-hub-assets', 'huay
 ON CONFLICT (id) DO NOTHING;
 
 -- Allow authenticated users to upload files
+DROP POLICY IF EXISTS "assets_upload_all" ON storage.objects;
 CREATE POLICY "assets_upload_all" ON storage.objects FOR INSERT
     TO authenticated WITH CHECK (bucket_id = 'huayu-hub-assets');
 
 -- Allow authenticated users to update their own files
+DROP POLICY IF EXISTS "assets_update_all" ON storage.objects;
 CREATE POLICY "assets_update_all" ON storage.objects FOR UPDATE
     TO authenticated USING (bucket_id = 'huayu-hub-assets');
 
 -- Public read access
+DROP POLICY IF EXISTS "assets_read_public" ON storage.objects;
 CREATE POLICY "assets_read_public" ON storage.objects FOR SELECT
     USING (bucket_id = 'huayu-hub-assets');
 
 -- Allow delete by owner or founder
+DROP POLICY IF EXISTS "assets_delete_all" ON storage.objects;
 CREATE POLICY "assets_delete_all" ON storage.objects FOR DELETE
     TO authenticated USING (bucket_id = 'huayu-hub-assets');
 -- ============================================================
