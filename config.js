@@ -9,7 +9,7 @@
    1. SUPABASE CONFIG
    Thay 2 dong nay bang thong tin tu Supabase Dashboard
    ------------------------------------------------------------------ */
-const SUPABASE_URL = 'https://supabase.com/dashboard/project/rbhydbfiwoqqpadhisce';
+const SUPABASE_URL = 'https://rbhydbfiwoqqpadhisce.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJiaHlkYmZpd29xcXBhZGhpc2NlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwMTYwNDEsImV4cCI6MjEwMTU5MjA0MX0.ugNRFmdALLiDNntOk7tvEArmESztwMbKv3KtFpveYmU';
 
 /* ------------------------------------------------------------------
