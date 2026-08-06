@@ -10,7 +10,7 @@
    Thay 2 dong nay bang thong tin tu Supabase Dashboard
    ------------------------------------------------------------------ */
 const SUPABASE_URL = 'https://zkseynibufukkziuisqt.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inprc2V5bmlidWZ1a2t6aXVpc3F0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwMjc0NTYsImV4cCI6MjEwMTYwMzQ1Nn0.xFwhIGmqATb9Cw6HTGdXeA-Nyh0yhePXfUglxgsH4yc';
+const SUPABASE_ANON_KEY = 'sb_publishable_sh4zhOUYaTiLpZxoLmlTQg_2xLYz5pj';
 
 /* ------------------------------------------------------------------
    2. HUAYU HUB THEME COLORS
