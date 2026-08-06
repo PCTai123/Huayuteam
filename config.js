@@ -9,8 +9,8 @@
    1. SUPABASE CONFIG
    Thay 2 dong nay bang thong tin tu Supabase Dashboard
    ------------------------------------------------------------------ */
-const SUPABASE_URL = 'https://rbhydbfiwoqqpadhisce.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJiaHlkYmZpd29xcXBhZGhpc2NlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwMTYwNDEsImV4cCI6MjEwMTU5MjA0MX0.ugNRFmdALLiDNntOk7tvEArmESztwMbKv3KtFpveYmU';
+const SUPABASE_URL = 'https://edmknnqhksdckujocqrg.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVkbWtubnFoa3NkY2t1am9jcXJnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwMjU4MjIsImV4cCI6MjEwMTYwMTgyMn0.WNsQpS8hBtEIdnjLfr0Xcm1Pyfy9mfdiPVHLU6nX8cc';
 
 /* ------------------------------------------------------------------
    2. HUAYU HUB THEME COLORS
