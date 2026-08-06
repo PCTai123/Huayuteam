@@ -8,7 +8,8 @@ HUAYU HUB la he thong quan ly team voi cac tinh nang:
 - **Bang tin & Task**: Dang bai giong Facebook, binh luan, Kanban board
 - **Lich lam viec**: Them su kien, nhac nho email
 - **Hoat dong ngoai khoa**: Note, phe duyet/tu choi, danh dau nguoi duyet
-- **Thong tin ca nhan**: The profile o goc duoi ben trai, click vao avatar bat ky de xem chi tiet
+- **Thong tin ca nhan**: Profile card co anh dai dien + anh bia, upload anh truc tiep
+- **Cai dat website**: Admin doi logo va khau hieu website
 
 ## Cac buoc cai dat
 
@@ -26,11 +27,29 @@ HUAYU HUB la he thong quan ly team voi cac tinh nang:
 2. Mo file `schema.sql` trong thu muc du an
 3. Copy toan bo noi dung, dan vao SQL Editor
 4. Click **Run** de thuc thi
-5. Kiem tra khong co loi - se tao ra 7 bang + trigger + RLS + RPC function
+5. Kiem tra khong co loi - se tao ra 7 bang + `site_settings` + Storage bucket + trigger + RLS + RPC function
 
-### Buoc 3: Tao tai khoan Admin dau tien
+### Buoc 3: Tat "Confirm email" (QUAN TRONG)
 
-Vi chua co Admin nao trong he thong, ban can tu tao tai khoan dau tien:
+De Admin co the tao tai khoan cho thanh vien ma KHONG can cho xac nhan email:
+
+**Tren giao dien Supabase MOI (redesign):**
+
+1. Vao **Authentication** > **Emails** (o menu ben trai, muc NOTIFICATIONS > Emails)
+2. Tim muc **"Confirm sign up"**
+   - Duoi dong chu: "Ask users to confirm their email address after signing up"
+3. **Click mui ten `>` ben PHAI** dong "Confirm sign up" de mo rong
+4. Trong phan mo rong ra, se thay mot **toggle cong tac** (cai tat)
+5. **TAT** (disable / keo sang trai / mau xam) toggle do
+6. Keo xuong DUOI CUNG trang, click nut **"Save changes"** mau xanh
+
+> Neu khong tat buoc nay, tai khoan moi tao se nam o trang thai "Waiting for verification" va thanh vien khong dang nhap duoc.
+
+**Tren giao dien Supabase CU:**
+- Vao Authentication > Settings (hoac Providers > Email)
+- Tim "Confirm email" hoac "Enable email confirmations" va tat di
+
+### Buoc 4: Tao tai khoan Admin dau tien
 
 1. Vao **Authentication** > **Users** trong Supabase Dashboard
 2. Click **Add user** > **Create new user**
@@ -56,14 +75,28 @@ SET role = 'founder',
 WHERE email = 'admin@huayuhub.com';
 ```
 
-### Buoc 4: Lay Supabase URL va Anon Key
+### Buoc 5: Tao Storage Bucket
+
+> Neu da chay `schema.sql` o Buoc 2 (phan 10), bucket da duoc tao tu dong. Bo qua buoc nay.
+> Neu gap loi khi upload anh, lam thu cong:
+
+1. Vao **Storage** trong Supabase Dashboard
+2. Click **New bucket**
+3. Dat ten: `huayu-hub-assets`
+4. Bat **Public bucket** (de anh hien thi cong khai)
+5. Click **Save**
+6. Vao **Policies** cua bucket, them policy:
+   - **Read**: `allow all` (cho xem anh)
+   - **Write**: `authenticated only` (chi nguoi dang nhap moi upload duoc)
+
+### Buoc 6: Lay Supabase URL va Anon Key
 
 1. Vao **Project Settings** > **API**
 2. Copy 2 gia tri:
    - **Project URL** (VD: `https://abcdefgh.supabase.co`)
    - **anon public key** (chuoi dai bat dau bang `eyJ...`)
 
-### Buoc 5: Cap nhat config.js
+### Buoc 7: Cap nhat config.js
 
 Mo file `config.js`, tim 2 dong dau tien va thay bang thong tin cua ban:
 
@@ -72,7 +105,7 @@ const SUPABASE_URL = 'https://abcdefgh.supabase.co';        // <-- Thay bang URL
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6...'; // <-- Thay bang key cua ban
 ```
 
-### Buoc 6: Chay local
+### Buoc 8: Chay local
 
 Cach 1 - Dung Python:
 ```bash
@@ -92,7 +125,7 @@ Mo trinh duyet tai: `http://localhost:8080`
 - Ma thanh vien: `ADMIN001`
 - (Mat khau `Huayuteam123` da duoc set trong Auth, app tu dong xu ly)
 
-### Buoc 7: Admin tao tai khoan cho thanh vien
+### Buoc 9: Admin tao tai khoan cho thanh vien
 
 1. Dang nhap bang tai khoan Admin
 2. Click **"Cap tai khoan moi"** o thanh ben
@@ -107,9 +140,9 @@ Mo trinh duyet tai: `http://localhost:8080`
    - Ho ten cua ho
    - Ma thanh vien da cap
 
-> **Luu y**: Email cua thanh vien se tu dong tao theo dinh dang `<member_code>@huayuhub.com` (VD: `mem001@huayuhub.com`). He thong Supabase Auth su dung email nay ben duoi.
+> **Luu y**: Neu gap loi "Waiting for verification", quay lai Buoc 3 tat "Confirm email".
 
-### Buoc 8: Deploy len Cloudflare Pages
+### Buoc 10: Deploy len Cloudflare Pages
 
 1. Vao [Cloudflare Dashboard](https://dash.cloudflare.com) > **Workers & Pages**
 2. Click **Create application** > **Pages** > **Upload assets**
@@ -118,6 +151,29 @@ Mo trinh duyet tai: `http://localhost:8080`
 5. Click **Deploy**
 6. Truy cap tai domain `https://huayu-hub.pages.dev`
 
+## Tinh nang upload anh
+
+### Upload anh dai dien (Avatar)
+- Mo profile modal (click vao profile card o goc duoi ben trai)
+- Click nut camera tren anh dai dien
+- Chon anh (JPG/PNG/GIF, duoi 5MB)
+- Anh tu dong upload len Supabase Storage va cap nhat
+
+### Upload anh bia (Cover)
+- Mo profile modal
+- Click nut "Doi anh bia" tren cover
+- Chon anh (duoi 5MB)
+
+### Upload Logo website (chi Admin)
+- Click **"Cai dat website"** o thanh ben (chi hien voi Admin)
+- Click "Chon anh logo"
+- Logo hien thi o trang dang nhap va thanh ben
+
+### Doi khau hieu website (chi Admin)
+- Click **"Cai dat website"**
+- Nhap khau hieu moi vao o
+- Click "Luu khau hieu"
+
 ## Cau truc file
 
 ```
@@ -125,8 +181,8 @@ Mo trinh duyet tai: `http://localhost:8080`
 ├── index.html      # HTML chinh (auth + app + modals)
 ├── styles.css      # Styles (theme be/do/vang/xanh la)
 ├── config.js       # Supabase config + constants + helpers
-├── app.js          # Logic ung dung (auth, CRUD, realtime)
-├── schema.sql      # Database schema (7 bang + RLS + trigger)
+├── app.js          # Logic ung dung (auth, CRUD, realtime, upload)
+├── schema.sql      # Database schema (7 bang + site_settings + storage + RLS + trigger)
 └── SETUP_GUIDE.md  # File nay
 ```
 
@@ -134,15 +190,16 @@ Mo trinh duyet tai: `http://localhost:8080`
 
 | Role | Quyen |
 |------|-------|
-| **Founder** | Tat ca quyen: tao tai khoan, phe duyet hoat dong, quan ly task, dang bai |
+| **Founder** | Tat ca quyen: tao tai khoan, phe duyet hoat dong, quan ly task, dang bai, cai dat website |
 | **Co-Founder** | Phe duyet hoat dong, quan ly task, dang bai (khong tao tai khoan) |
-| **Member** | Dang bai, tao task, them hoat dong, xem thong tin |
+| **Member** | Dang bai, tao task, them hoat dong, xem thong tin, doi avatar/cover cua minh |
 
 ## Phan mem ky thuat
 
 - **Frontend**: HTML/CSS/JS vanilla (khong framework)
 - **Database**: Supabase (PostgreSQL)
 - **Auth**: Supabase Auth (email + password, login bang member_code)
+- **Storage**: Supabase Storage (bucket `huayu-hub-assets`)
 - **Realtime**: Supabase Realtime (posts, tasks, events, activities, profiles)
 - **Deploy**: Cloudflare Pages
 
@@ -159,10 +216,14 @@ Mo trinh duyet tai: `http://localhost:8080`
 - Dam bao user da duoc **Confirm** (khong bi "Pending")
 - Kiem tra password cua user khop voi password da set
 
-### Khong the tao tai khoan moi (Admin)
-- Vao Authentication > Settings
-- Tat **"Confirm email"** de khong can xac nhan email khi tao user
-- Hoac bat **"Allow new users to signup"**
+### Tai khoan moi tao bi "Waiting for verification"
+- Vao **Authentication** > **Settings**
+- Tat **"Confirm email"** (xem Buoc 3)
+- Sau do tao lai tai khoan hoac vao Users > click vao user > **Confirm** thu cong
+
+### Loi upload anh "bucket not found"
+- Vao **Storage** > tao bucket `huayu-hub-assets` (bat Public)
+- Hoac chay lai phan 10 trong `schema.sql`
 
 ### Realtime khong cap nhat
 - Vao Database > Replication > `supabase_realtime` publication

@@ -36,6 +36,9 @@ window.addEventListener('DOMContentLoaded', async () => {
 
         supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+        // Load site settings (logo, tagline)
+        loadSiteSettings();
+
         // Check for existing session
         const { data: { session } } = await supabaseClient.auth.getSession();
         if (session) {
@@ -104,38 +107,25 @@ async function handleLogin(event) {
         }
 
         // Step 3: Sign in with Supabase Auth using email + password
-        // The password is set by Admin when creating the account
-        // For the default admin, password is DEFAULT_ADMIN.password
-        // For other members, password is set during account creation
-
-        // We need the password - but we don't store it in profiles table
-        // Solution: Admin sets a default password when creating account
-        // For admin login, use DEFAULT_ADMIN.password
-        // For members, they must use the password Admin assigned them
-
-        // Since we can't retrieve the password, we use a different approach:
-        // Store a password_hash in profiles and verify it ourselves
-        // OR: Use Supabase Auth with email + the member_code as temporary password
-        // For simplicity: Admin creates accounts with email + password in Supabase Auth
-        // The login form uses member_code to look up the email, then signs in with the password
-
-        // For now, we'll use a simplified approach:
-        // The member_code IS the password for initial login
-        // Members can change their password later via Supabase Auth
-
-        const { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({
-            email: profile.email,
-            password: codeInput // Use member_code as password initially
-        });
-
-        if (authError) {
-            // Fallback: try with default password pattern
-            const { data: authData2, error: authError2 } = await supabaseClient.auth.signInWithPassword({
+        // Try multiple default passwords since we don't know which one was set
+        const defaultPasswords = ['HuayuHub123', 'Huayuteam123', codeInput];
+        let authData = null;
+        let lastAuthError = null;
+        
+        for (const password of defaultPasswords) {
+            const result = await supabaseClient.auth.signInWithPassword({
                 email: profile.email,
-                password: 'HuayuHub123'
+                password: password
             });
-
-            if (authError2) throw authError2;
+            if (!result.error) {
+                authData = result.data;
+                break;
+            }
+            lastAuthError = result.error;
+        }
+        
+        if (!authData) {
+            throw new Error('Mat khau khong dung. Vui long lien he Admin de reset mat khau hoac kiem tra lai.');
         }
 
         // Step 4: Load full user data
@@ -1498,94 +1488,6 @@ function closeCreateAccountModal() {
     document.getElementById('createAccountModal').style.display = 'none';
 }
 
-async function handleCreateAccount(event) {
-    event.preventDefault();
-
-    const fullName = document.getElementById('newFullName').value.trim();
-    const memberCode = document.getElementById('newMemberCode').value.trim().toUpperCase();
-    const role = document.getElementById('newRole').value;
-    const team = document.getElementById('newTeam').value || null;
-    const password = document.getElementById('newPassword').value || 'HuayuHub123';
-
-    if (!fullName || !memberCode || !role) {
-        showToast('Vui long dien day du thong tin.', 'error');
-        return;
-    }
-
-    // Generate email from member_code
-    const email = memberCode.toLowerCase() + '@huayuhub.com';
-
-    showLoading(true);
-    try {
-        // Step 1: Create auth user via Supabase Admin API
-        // Note: This requires the service_role key, not anon key
-        // Since we can't use service_role in the browser, we use the signUp method
-        // The admin will need to manually set the password or use a different approach
-
-        // Alternative approach: Use signUp with member_code as password
-        const { data: signUpData, error: signUpError } = await supabaseClient.auth.signUp({
-            email: email,
-            password: password,
-            options: {
-                data: {
-                    full_name: fullName,
-                    member_code: memberCode,
-                }
-            }
-        });
-
-        if (signUpError) throw signUpError;
-
-        const newUserId = signUpData.user?.id;
-        if (!newUserId) throw new Error('Khong the tao tai khoan. Vui long thu lai.');
-
-        // Step 2: Update profile with role and team
-        // The trigger handle_new_user will create a basic profile, we need to update it
-        // Wait a moment for the trigger to execute
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        const { error: updateError } = await supabaseClient
-            .from('profiles')
-            .update({
-                full_name: fullName,
-                member_code: memberCode,
-                role: role,
-                team: team,
-            })
-            .eq('id', newUserId);
-
-        if (updateError) {
-            console.warn('Profile update warning:', updateError);
-            // The profile might not exist yet due to trigger timing
-            // Try to insert it
-            const { error: insertError } = await supabaseClient
-                .from('profiles')
-                .insert({
-                    id: newUserId,
-                    email: email,
-                    full_name: fullName,
-                    member_code: memberCode,
-                    role: role,
-                    team: team,
-                });
-            if (insertError) {
-                console.error('Profile insert error:', insertError);
-                showToast('Tai khoan da tao nhung loi cap nhat profile. Vui long thu lai.', 'error');
-            }
-        }
-
-        showToast(`Da tao tai khoan cho ${fullName}! Mat khau mac dinh: ${password}`, 'success');
-        closeCreateAccountModal();
-        await loadMembers();
-        renderOrgTree();
-    } catch (err) {
-        console.error('Create account error:', err);
-        showToast('Loi tao tai khoan: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
 // ============================================================
 // PROFILE MODAL
 // ============================================================
@@ -1666,36 +1568,188 @@ function closeMemberModal() {
 }
 
 // ============================================================
-// RENDER PROFILE MODAL (Shared for self and member)
+// AVATAR & COVER UPLOAD
+// ============================================================
+async function handleAvatarUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        showToast('Vui long chon file anh (JPG, PNG, GIF).', 'error');
+        return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+        showToast('Anh qua lon. Vui long chon anh duoi 5MB.', 'error');
+        return;
+    }
+
+    showLoading(true);
+    try {
+        const fileExt = file.name.split('.').pop();
+        const fileName = `avatars/${currentUser.id}_${Date.now()}.${fileExt}`;
+
+        const { error: uploadError } = await supabaseClient.storage
+            .from('huayu-hub-assets')
+            .upload(fileName, file, { upsert: true });
+
+        if (uploadError) {
+            // Try to create bucket if not exists
+            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
+                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
+                return;
+            }
+            throw uploadError;
+        }
+
+        const { data: urlData } = supabaseClient.storage
+            .from('huayu-hub-assets')
+            .getPublicUrl(fileName);
+
+        const publicUrl = urlData?.publicUrl;
+        if (!publicUrl) throw new Error('Khong the lay URL anh.');
+
+        // Update profile
+        const { error: updateError } = await supabaseClient
+            .from('profiles')
+            .update({ avatar_url: publicUrl })
+            .eq('id', currentUser.id);
+
+        if (updateError) throw updateError;
+
+        // Update local
+        currentUser.avatar_url = publicUrl;
+        renderProfileModal(currentUser, true);
+        updateSidebarProfile();
+        showToast('Da cap nhat anh dai dien!', 'success');
+    } catch (err) {
+        console.error('Avatar upload error:', err);
+        showToast('Loi tai anh: ' + err.message, 'error');
+    } finally {
+        showLoading(false);
+        event.target.value = '';
+    }
+}
+
+async function handleCoverUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        showToast('Vui long chon file anh.', 'error');
+        return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+        showToast('Anh qua lon. Vui long chon anh duoi 5MB.', 'error');
+        return;
+    }
+
+    showLoading(true);
+    try {
+        const fileExt = file.name.split('.').pop();
+        const fileName = `covers/${currentUser.id}_${Date.now()}.${fileExt}`;
+
+        const { error: uploadError } = await supabaseClient.storage
+            .from('huayu-hub-assets')
+            .upload(fileName, file, { upsert: true });
+
+        if (uploadError) {
+            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
+                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
+                return;
+            }
+            throw uploadError;
+        }
+
+        const { data: urlData } = supabaseClient.storage
+            .from('huayu-hub-assets')
+            .getPublicUrl(fileName);
+
+        const publicUrl = urlData?.publicUrl;
+        if (!publicUrl) throw new Error('Khong the lay URL anh.');
+
+        const { error: updateError } = await supabaseClient
+            .from('profiles')
+            .update({ cover_url: publicUrl })
+            .eq('id', currentUser.id);
+
+        if (updateError) throw updateError;
+
+        currentUser.cover_url = publicUrl;
+        renderProfileModal(currentUser, true);
+        showToast('Da cap nhat anh bia!', 'success');
+    } catch (err) {
+        console.error('Cover upload error:', err);
+        showToast('Loi tai anh bia: ' + err.message, 'error');
+    } finally {
+        showLoading(false);
+        event.target.value = '';
+    }
+}
+
+// ============================================================
+// MEMBER DETAIL MODAL
 // ============================================================
 function renderProfileModal(profile, isSelf) {
-    const avatar = profile.avatar_url
-        ? `<img class="profile-modal-avatar" src="${escapeHtml(profile.avatar_url)}" onerror="this.src='${generateAvatarDataURL(profile.full_name)}'" alt="">`
-        : `<img class="profile-modal-avatar" src="${generateAvatarDataURL(profile.full_name)}" alt="">`;
-
+    const avatarUrl = profile.avatar_url || generateAvatarDataURL(profile.full_name);
+    const coverUrl = profile.cover_url || '';
     const roleText = getRoleLabel(profile.role) + (profile.team ? ' - ' + getTeamLabel(profile.team) : '');
 
-    if (isSelf) {
-        document.getElementById('profileModalAvatar').outerHTML = avatar.replace('class="profile-modal-avatar"', 'class="profile-modal-avatar" id="profileModalAvatar"');
-        document.getElementById('profileModalName').textContent = profile.full_name || 'Unknown';
-        document.getElementById('profileModalRole').textContent = roleText;
-        document.getElementById('profileModalTeam').textContent = profile.email || '';
-        document.getElementById('profileCode').textContent = profile.member_code || '-';
-        document.getElementById('profileBirth').textContent = profile.birth_date ? formatDate(profile.birth_date) : 'Chua cap nhat';
-        document.getElementById('profilePhone').textContent = profile.phone || 'Chua cap nhat';
-        document.getElementById('profileEmail').textContent = profile.email || '-';
-        document.getElementById('profileBio').textContent = profile.bio || 'Chua co gioi thieu.';
-    } else {
-        document.getElementById('memberModalAvatar').outerHTML = avatar.replace('class="profile-modal-avatar"', 'class="profile-modal-avatar" id="memberModalAvatar"');
-        document.getElementById('memberModalName').textContent = profile.full_name || 'Unknown';
-        document.getElementById('memberModalRole').textContent = roleText;
-        document.getElementById('memberModalTeam').textContent = profile.email || '';
-        document.getElementById('memberCode').textContent = profile.member_code || '-';
-        document.getElementById('memberBirth').textContent = profile.birth_date ? formatDate(profile.birth_date) : 'Chua cap nhat';
-        document.getElementById('memberPhone').textContent = profile.phone || 'Chua cap nhat';
-        document.getElementById('memberEmail').textContent = profile.email || '-';
-        document.getElementById('memberBio').textContent = profile.bio || 'Chua co gioi thieu.';
+    // Prefix: "profile" for self modal, "member" for member modal
+    const prefix = isSelf ? 'profile' : 'member';
+    const modalPrefix = isSelf ? 'profileModal' : 'memberModal';
+
+    // Set cover
+    const coverEl = document.getElementById(isSelf ? 'profileCover' : 'memberCover');
+    if (coverEl) {
+        if (coverUrl) {
+            coverEl.style.background = `linear-gradient(135deg, var(--hu-red) 0%, var(--hu-gold) 100%), url('${escapeHtml(coverUrl)}')`;
+            coverEl.style.backgroundSize = 'cover';
+            coverEl.style.backgroundPosition = 'center';
+            coverEl.style.backgroundBlendMode = 'multiply';
+        } else {
+            coverEl.style.background = 'linear-gradient(135deg, var(--hu-red) 0%, var(--hu-gold) 100%)';
+        }
     }
+
+    // Set avatar
+    const avatarEl = document.getElementById(modalPrefix + 'Avatar');
+    if (avatarEl) {
+        avatarEl.src = avatarUrl;
+        avatarEl.onerror = () => { avatarEl.src = generateAvatarDataURL(profile.full_name); };
+    }
+
+    // Show/hide upload buttons (only for self)
+    const avatarBtn = document.getElementById('avatarChangeBtn');
+    const coverBtn = document.getElementById('coverChangeBtn');
+    if (avatarBtn) avatarBtn.style.display = isSelf ? 'flex' : 'none';
+    if (coverBtn) coverBtn.style.display = isSelf ? 'flex' : 'none';
+
+    // Set text info
+    const nameEl = document.getElementById(modalPrefix + 'Name');
+    const roleEl = document.getElementById(modalPrefix + 'Role');
+    const teamEl = document.getElementById(modalPrefix + 'Team');
+    if (nameEl) nameEl.textContent = profile.full_name || 'Unknown';
+    if (roleEl) roleEl.textContent = roleText;
+    if (teamEl) teamEl.textContent = profile.email || '';
+
+    // Set info fields - using prefix for both modals
+    const codeEl = document.getElementById(prefix + 'Code');
+    const birthEl = document.getElementById(prefix + 'Birth');
+    const phoneEl = document.getElementById(prefix + 'Phone');
+    const emailEl = document.getElementById(prefix + 'Email');
+    const bioEl = document.getElementById(prefix + 'Bio');
+
+    if (codeEl) codeEl.textContent = profile.member_code || '-';
+    if (birthEl) birthEl.textContent = profile.birth_date ? formatDate(profile.birth_date) : 'Chua cap nhat';
+    if (phoneEl) phoneEl.textContent = profile.phone || 'Chua cap nhat';
+    if (emailEl) emailEl.textContent = profile.email || '-';
+    if (bioEl) bioEl.textContent = profile.bio || 'Chua co gioi thieu.';
+
+    // Set edit button visibility
+    const editBtn = document.getElementById('editProfileBtn');
+    if (editBtn) editBtn.style.display = isSelf ? 'inline-block' : 'none';
 }
 
 // ============================================================
@@ -1780,3 +1834,260 @@ document.addEventListener('keydown', (e) => {
         });
     }
 });
+
+// ============================================================
+// SITE SETTINGS (Logo, Tagline) - Stored in localStorage + Supabase
+// ============================================================
+function loadSiteSettings() {
+    // Load from localStorage for instant display
+    const savedLogo = localStorage.getItem('huayu_site_logo');
+    const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
+
+    applySiteLogo(savedLogo || '');
+    applySiteTagline(savedTagline);
+
+    // Also try to load from Supabase (if site_settings table exists)
+    if (supabaseClient) {
+        supabaseClient.from('site_settings').select('*').limit(1).then(({ data }) => {
+            if (data && data.length > 0) {
+                const settings = data[0];
+                if (settings.logo_url) {
+                    applySiteLogo(settings.logo_url);
+                    localStorage.setItem('huayu_site_logo', settings.logo_url);
+                }
+                if (settings.tagline) {
+                    applySiteTagline(settings.tagline);
+                    localStorage.setItem('huayu_site_tagline', settings.tagline);
+                }
+            }
+        }).catch(() => {
+            // Table might not exist yet - that's OK, use localStorage
+        });
+    }
+}
+
+function applySiteLogo(logoUrl) {
+    const siteLogo = document.getElementById('siteLogo');
+    const appLogo = document.getElementById('appLogo');
+    const fallbackLogo = document.getElementById('fallbackLogo');
+
+    if (logoUrl) {
+        if (siteLogo) { siteLogo.src = logoUrl; siteLogo.style.display = 'block'; }
+        if (appLogo) { appLogo.src = logoUrl; appLogo.style.display = 'block'; }
+        if (fallbackLogo) fallbackLogo.style.display = 'none';
+    } else {
+        if (siteLogo) siteLogo.style.display = 'none';
+        if (appLogo) appLogo.style.display = 'none';
+        if (fallbackLogo) fallbackLogo.style.display = 'flex';
+    }
+}
+
+function applySiteTagline(tagline) {
+    const siteTagline = document.getElementById('siteTagline');
+    const appTagline = document.getElementById('appTagline');
+    if (siteTagline) siteTagline.textContent = tagline;
+    if (appTagline) appTagline.textContent = tagline;
+}
+
+function openSettingsModal() {
+    if (!currentUser || currentUser.role !== 'founder') {
+        showToast('Chi Admin moi co the thay doi cai dat website.', 'error');
+        return;
+    }
+
+    const modal = document.getElementById('settingsModal');
+    const savedLogo = localStorage.getItem('huayu_site_logo') || '';
+    const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
+
+    const preview = document.getElementById('settingsLogoPreview');
+    if (preview) preview.src = savedLogo || '';
+
+    const taglineInput = document.getElementById('settingsTaglineInput');
+    if (taglineInput) taglineInput.value = savedTagline;
+
+    modal.style.display = 'flex';
+}
+
+function closeSettingsModal() {
+    document.getElementById('settingsModal').style.display = 'none';
+}
+
+async function handleLogoUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        showToast('Vui long chon file anh (JPG, PNG, GIF, SVG).', 'error');
+        return;
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+        showToast('Logo qua lon. Vui long chon anh duoi 3MB.', 'error');
+        return;
+    }
+
+    showLoading(true);
+    try {
+        const fileExt = file.name.split('.').pop();
+        const fileName = `logo/site_logo_${Date.now()}.${fileExt}`;
+
+        const { error: uploadError } = await supabaseClient.storage
+            .from('huayu-hub-assets')
+            .upload(fileName, file, { upsert: true });
+
+        if (uploadError) {
+            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
+                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
+                return;
+            }
+            throw uploadError;
+        }
+
+        const { data: urlData } = supabaseClient.storage
+            .from('huayu-hub-assets')
+            .getPublicUrl(fileName);
+
+        const publicUrl = urlData?.publicUrl;
+        if (!publicUrl) throw new Error('Khong the lay URL logo.');
+
+        // Save to localStorage
+        localStorage.setItem('huayu_site_logo', publicUrl);
+
+        // Try to save to Supabase
+        try {
+            await supabaseClient.from('site_settings').upsert({
+                id: 1,
+                logo_url: publicUrl,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+        } catch (e) {
+            // Table might not exist - localStorage is the fallback
+            console.warn('site_settings table not available, using localStorage only.');
+        }
+
+        applySiteLogo(publicUrl);
+
+        // Update preview
+        const preview = document.getElementById('settingsLogoPreview');
+        if (preview) preview.src = publicUrl;
+
+        showToast('Da cap nhat logo website!', 'success');
+    } catch (err) {
+        console.error('Logo upload error:', err);
+        showToast('Loi tai logo: ' + err.message, 'error');
+    } finally {
+        showLoading(false);
+        event.target.value = '';
+    }
+}
+
+async function saveTagline() {
+    const newTagline = document.getElementById('settingsTaglineInput').value.trim();
+    if (!newTagline) {
+        showToast('Vui long nhap khau hieu.', 'error');
+        return;
+    }
+
+    // Save to localStorage
+    localStorage.setItem('huayu_site_tagline', newTagline);
+
+    // Try to save to Supabase
+    try {
+        await supabaseClient.from('site_settings').upsert({
+            id: 1,
+            tagline: newTagline,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+    } catch (e) {
+        console.warn('site_settings table not available, using localStorage only.');
+    }
+
+    applySiteTagline(newTagline);
+    showToast('Da luu khau hieu website!', 'success');
+}
+
+// ============================================================
+// ADMIN CREATE ACCOUNT - Auto-confirm via signUp
+// ============================================================
+async function handleCreateAccount(event) {
+    event.preventDefault();
+
+    const fullName = document.getElementById('newFullName').value.trim();
+    const memberCode = document.getElementById('newMemberCode').value.trim().toUpperCase();
+    const role = document.getElementById('newRole').value;
+    const team = document.getElementById('newTeam').value || null;
+    const password = document.getElementById('newPassword').value || 'HuayuHub123';
+
+    if (!fullName || !memberCode || !role) {
+        showToast('Vui long dien day du thong tin.', 'error');
+        return;
+    }
+
+    // Generate email from member_code
+    const email = memberCode.toLowerCase() + '@huayuhub.com';
+
+    showLoading(true);
+    try {
+        // Create auth user via signUp
+        const { data: signUpData, error: signUpError } = await supabaseClient.auth.signUp({
+            email: email,
+            password: password,
+            options: {
+                data: {
+                    full_name: fullName,
+                    member_code: memberCode,
+                }
+            }
+        });
+
+        if (signUpError) throw signUpError;
+
+        const newUserId = signUpData.user?.id;
+        if (!newUserId) throw new Error('Khong the tao tai khoan. Vui long thu lai.');
+
+        // Wait for trigger to create profile
+        await new Promise(resolve => setTimeout(resolve, 1500));
+
+        // Update profile with role and team
+        const { error: updateError } = await supabaseClient
+            .from('profiles')
+            .update({
+                full_name: fullName,
+                member_code: memberCode,
+                role: role,
+                team: team,
+            })
+            .eq('id', newUserId);
+
+        if (updateError) {
+            // Try insert if update fails
+            const { error: insertError } = await supabaseClient
+                .from('profiles')
+                .insert({
+                    id: newUserId,
+                    email: email,
+                    full_name: fullName,
+                    member_code: memberCode,
+                    role: role,
+                    team: team,
+                });
+            if (insertError) {
+                console.error('Profile insert error:', insertError);
+                showToast('Tai khoan da tao nhung loi cap nhat profile.', 'error');
+            }
+        }
+
+        showToast(`Da tao tai khoan cho ${fullName}! Mat khau: ${password}`, 'success');
+        closeCreateAccountModal();
+        await loadMembers();
+        renderOrgTree();
+    } catch (err) {
+        console.error('Create account error:', err);
+        showToast('Loi tao tai khoan: ' + err.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+// Load site settings on page load
+window.addEventListener('load', loadSiteSettings);

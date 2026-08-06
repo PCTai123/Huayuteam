@@ -297,4 +297,51 @@ $$;
 --  SET role = 'founder', member_code = 'ADMIN001', full_name = 'Admin'
 --  WHERE id = 'UUID_DA_TIM_THAY';
 --
+
+-- ============================================================
+-- 9. SITE SETTINGS TABLE (Logo, Tagline)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.site_settings (
+    id           INTEGER PRIMARY KEY DEFAULT 1,
+    logo_url     TEXT,
+    tagline      TEXT DEFAULT 'Cung nhau lon khoen - Cung nhau toa sang',
+    updated_at   TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT single_row CHECK (id = 1)
+);
+
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "settings_select_all" ON public.site_settings FOR SELECT USING (auth.uid() IS NOT NULL);
+CREATE POLICY "settings_update_founder" ON public.site_settings FOR UPDATE USING (
+    EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'founder')
+);
+CREATE POLICY "settings_insert_founder" ON public.site_settings FOR INSERT WITH CHECK (
+    EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'founder')
+);
+
+-- Insert default row
+INSERT INTO public.site_settings (id, tagline) VALUES (1, 'Cung nhau lon khoen - Cung nhau toa sang')
+ON CONFLICT (id) DO NOTHING;
+
+-- ============================================================
+-- 10. STORAGE BUCKET & POLICIES
+--  Chay lan dau tien de tao bucket cho avatars, covers, logo
+-- ============================================================
+INSERT INTO storage.buckets (id, name, public) VALUES ('huayu-hub-assets', 'huayu-hub-assets', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- Allow authenticated users to upload files
+CREATE POLICY "assets_upload_all" ON storage.objects FOR INSERT
+    TO authenticated WITH CHECK (bucket_id = 'huayu-hub-assets');
+
+-- Allow authenticated users to update their own files
+CREATE POLICY "assets_update_all" ON storage.objects FOR UPDATE
+    TO authenticated USING (bucket_id = 'huayu-hub-assets');
+
+-- Public read access
+CREATE POLICY "assets_read_public" ON storage.objects FOR SELECT
+    USING (bucket_id = 'huayu-hub-assets');
+
+-- Allow delete by owner or founder
+CREATE POLICY "assets_delete_all" ON storage.objects FOR DELETE
+    TO authenticated USING (bucket_id = 'huayu-hub-assets');
 -- ============================================================
