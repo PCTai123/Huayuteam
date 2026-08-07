@@ -26,6 +26,9 @@
         <p class="auth-subtitle" id="authSiteSlogan">He thong quan ly to chuc</p>
 
         <form id="loginForm" class="auth-form" onsubmit="return handleLogin(event)">
+            <div id="configWarning" style="background:#FEF3C7;border:1px solid #F59E0B;padding:12px;border-radius:8px;margin-bottom:12px;font-size:12px;display:none;">
+                <strong>Chưa cấu hình Supabase!</strong> Vui lòng mở file <code>config.js</code> và thay SUPABASE_URL và SUPABASE_ANON_KEY.
+            </div>
             <div class="form-group">
                 <label for="loginEmail">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 5L2 7"/></svg>
