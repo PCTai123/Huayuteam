@@ -10,8 +10,8 @@
    Thay 2 dong nay bang thong tin tu Supabase Dashboard:
    Project Settings > API > Project URL & anon key
    ------------------------------------------------------------------ */
-const SUPABASE_URL = 'https://xxxxxxxxxxxxxxxxxxxx.supabase.co'; // TODO: Thay bang URL that
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIs...'; // TODO: Thay bang key that
+const SUPABASE_URL = 'https://gspwhvgfmipdokmzeplb.supabase.co'; // TODO: Thay bang URL that
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdzcHdodmdmbWlwZG9rbXplcGxiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYxMDM2MjgsImV4cCI6MjEwMTY3OTYyOH0.XZ2ImlVsBGGS6klLI826UHTVH5PxgM-tDw_TH8qiyLg'; // TODO: Thay bang key that
 
 /* ------------------------------------------------------------------
    2. STORAGE BUCKET NAME
