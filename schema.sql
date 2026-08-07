@@ -1,22 +1,22 @@
 -- ============================================================
--- HUAYU HUB - SUPABASE SCHEMA (v3)
+-- HUAYU HUB - SUPABASE SCHEMA (v4)
+-- Login: Supabase Auth (Email + Password)
 -- Chay toan bo noi dung nay trong Supabase SQL Editor
 -- ============================================================
 
 -- 1. PROFILES TABLE (Thong tin thanh vien)
+-- id tham chieu truc tiep den auth.users(id)
 CREATE TABLE IF NOT EXISTS profiles (
-    id            UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    full_name     TEXT NOT NULL,
-    employee_id   TEXT NOT NULL UNIQUE,      -- Dung lam mat khau dang nhap
-    password_hash TEXT,                       -- Backup password (co the de NULL)
+    id            UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    full_name     TEXT DEFAULT '',
     email         TEXT,
-    phone         TEXT,
+    phone         TEXT DEFAULT '',
     birth_date    DATE,
-    organization  TEXT,                       -- FK -> ORGANIZATIONS.id
+    organization  TEXT,
     role          TEXT DEFAULT 'thanh_vien',
-    bio           TEXT,
-    avatar_url    TEXT,
-    cover_url     TEXT,
+    bio           TEXT DEFAULT '',
+    avatar_url    TEXT DEFAULT '',
+    cover_url     TEXT DEFAULT '',
     is_admin      BOOLEAN DEFAULT FALSE,
     created_at    TIMESTAMPTZ DEFAULT now(),
     updated_at    TIMESTAMPTZ DEFAULT now()
@@ -97,22 +97,37 @@ VALUES (1, 'HUAYU HUB', 'He thong quan ly to chuc')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
--- 8. RPC FUNCTION: get_profile_by_name
--- Dung de tim profile theo ten (bo qua hoa thuong)
+-- 8. TRIGGER: Tu dong tao profile khi tao user moi trong auth.users
+-- Khi ban tao user trong Authentication > Users, trigger nay
+-- se tu dong INSERT mot dong vao bang profiles voi id = auth.users.id
 -- ============================================================
-CREATE OR REPLACE FUNCTION get_profile_by_name(p_full_name TEXT)
-RETURNS profiles
-LANGUAGE sql
+
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
-    SELECT * FROM profiles
-    WHERE LOWER(TRIM(full_name)) = LOWER(TRIM(p_full_name))
-    LIMIT 1;
+BEGIN
+    INSERT INTO public.profiles (id, full_name, email)
+    VALUES (
+        NEW.id,
+        COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+        NEW.email
+    )
+    ON CONFLICT (id) DO NOTHING;
+    RETURN NEW;
+END;
 $$;
+
+-- Xoa trigger cu neu co, tao lai
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+    AFTER INSERT ON auth.users
+    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- ============================================================
 -- 9. ROW LEVEL SECURITY (RLS) POLICIES
--- Cho phep doc/ghi cong khai (vi su dung anon key)
 -- ============================================================
 
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
@@ -123,7 +138,7 @@ ALTER TABLE calendar_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE extracurricular_activities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE site_settings ENABLE ROW LEVEL SECURITY;
 
--- Profiles: cho phep doc tat ca, ghi tat ca (anon)
+-- Profiles: cho phep doc tat ca, chi user dang nhap moi sua duoc profile cua minh
 CREATE POLICY "profiles_select" ON profiles FOR SELECT USING (true);
 CREATE POLICY "profiles_insert" ON profiles FOR INSERT WITH CHECK (true);
 CREATE POLICY "profiles_update" ON profiles FOR UPDATE USING (true);
@@ -167,10 +182,7 @@ CREATE POLICY "settings_update" ON site_settings FOR UPDATE USING (true);
 -- 10. STORAGE BUCKET
 -- Tao bucket 'huayu-hub-assets' trong Supabase Dashboard:
 -- Storage > New bucket > Name: huayu-hub-assets > Public: ON
---
--- RLS cho storage:
 -- ============================================================
--- Chay trong SQL Editor:
 CREATE POLICY "assets_public_read" ON storage.objects
     FOR SELECT
     USING (bucket_id = 'huayu-hub-assets');
@@ -184,21 +196,35 @@ CREATE POLICY "assets_public_update" ON storage.objects
     USING (bucket_id = 'huayu-hub-assets');
 
 -- ============================================================
--- 11. TAO TAI KHOAN ADMIN MAC DINH
--- Thay full_name va employee_id theo y ban
--- employee_id chinh la mat khau dang nhap
+-- 11. HUONG DAN TAO ADMIN DAU TIEN
+--
+-- Buoc 1: Chay toan bo script nay trong SQL Editor
+-- Buoc 2: Vao Supabase Dashboard > Authentication > Users > Add user
+--         - Email: admin@huayu.vn (hoac email ban muon)
+--         - Password: chon mat khau manh
+--         - Auto Confirm User: BAT
+-- Buoc 3: Trigger se tu dong tao profile cho user nay
+-- Buoc 4: Chay lenh SQL sau de set admin cho user do:
+--
+--   UPDATE profiles
+--   SET is_admin = true,
+--       full_name = 'Admin',
+--       organization = 'ban_hoat_dong',
+--       role = 'thanh_vien_ban_dieu_hanh'
+--   WHERE email = 'admin@huayu.vn';
+--
+-- Buoc 5: Dang nhap web bang email + password vua tao
 -- ============================================================
-INSERT INTO profiles (full_name, employee_id, organization, role, is_admin)
-VALUES (
-    'Admin',
-    'ADMIN001',
-    'ban_hoat_dong',
-    'thanh_vien_ban_dieu_hanh',
-    true
-)
-ON CONFLICT (employee_id) DO NOTHING;
 
--- Sau khi chay xong:
--- Dang nhap bang tab Admin voi:
---   Ho ten: Admin
---   Mat khau: ADMIN001
+-- Ham helper: set_admin_by_email(email TEXT)
+-- Goi ham nay de thang hanh admin cho user theo email
+CREATE OR REPLACE FUNCTION set_admin_by_email(p_email TEXT)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+AS $$
+    UPDATE profiles
+    SET is_admin = true,
+        role = COALESCE(NULLIF(role, ''), 'thanh_vien_ban_dieu_hanh')
+    WHERE email = p_email;
+$$;

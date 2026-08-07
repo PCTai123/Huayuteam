@@ -153,45 +153,7 @@ body {
     line-height: 1.5;
 }
 
-/* Login Tabs */
-.login-tabs {
-    display: flex;
-    gap: 0;
-    margin-bottom: 24px;
-    background: rgba(245,240,232,0.7);
-    border-radius: 12px;
-    padding: 4px;
-    border: 1px solid var(--border-light);
-}
-
-.login-tab {
-    flex: 1;
-    padding: 10px 16px;
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 14px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    border-radius: 8px;
-    transition: var(--transition);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-}
-
-.login-tab.active {
-    background: var(--hu-red);
-    color: #fff;
-    box-shadow: 0 2px 8px rgba(185,28,28,0.3);
-}
-
-.login-tab:not(.active):hover {
-    color: var(--hu-red);
-    background: rgba(255,255,255,0.5);
-}
+/* Login Tabs - removed in v4, login is now email+password only */
 
 .auth-form { text-align: left; }
 
@@ -210,7 +172,8 @@ body {
 .auth-form label svg { width: 15px; height: 15px; color: var(--hu-red); }
 
 .auth-form input[type="text"],
-.auth-form input[type="password"] {
+.auth-form input[type="password"],
+.auth-form input[type="email"] {
     width: 100%;
     padding: 13px 14px 13px 42px;
     border: 1.5px solid var(--border);
@@ -244,18 +207,6 @@ body {
 }
 
 .auth-form input:focus ~ .input-icon { color: var(--hu-red); }
-
-.auth-hint {
-    font-size: 12px;
-    color: var(--text-secondary);
-    text-align: center;
-    margin: 6px 0 18px;
-    padding: 10px 12px;
-    background: rgba(245,240,232,0.6);
-    border-radius: 10px;
-    border: 1px solid var(--border-light);
-    line-height: 1.5;
-}
 
 .auth-error {
     color: var(--hu-red);

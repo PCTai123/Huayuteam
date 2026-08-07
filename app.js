@@ -1,13 +1,12 @@
 /* ============================================================
-   HUAYU HUB - APP.JS  (v3)
-   Login: Họ tên + Mật khẩu | Roles: Admin / Member
+   HUAYU HUB - APP.JS  (v4)
+   Login: Email + Mat khau (Supabase Auth)
    ============================================================ */
 
 // ===== GLOBALS =====
 let supabase = null;
 let currentUser = null;
 let currentPageState = {};
-let selectedRole = 'member'; // tab dang nhap mac dinh
 let calendarCurrentDate = new Date();
 let allProfiles = [];
 let allTasks = [];
@@ -30,14 +29,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // Check if CONFIG exists
     if (typeof CONFIG === 'undefined') {
-        showSupabaseMissingError('File config.js chua duoc tai. Vui long dam bao config.js duoc load truoc app.js trong index.html.');
+        showLoginError('File config.js chua duoc tai. Vui long dam bao config.js duoc load truoc app.js trong index.html.');
         return;
     }
     
     // Check if config is still placeholder
     const isPlaceholder = CONFIG.SUPABASE_URL.includes('xxxxxxxx') || CONFIG.SUPABASE_ANON_KEY.includes('...');
     if (isPlaceholder) {
-        showSupabaseMissingError(
+        showLoginError(
             'Chua cau hinh Supabase. Vui long mo file config.js va thay SUPABASE_URL va SUPABASE_ANON_KEY bang thong tin that tu Supabase Dashboard.'
         );
         return;
@@ -49,20 +48,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         applySiteSettings();
     } catch (e) {
         console.error('Supabase init error:', e);
-        showSupabaseMissingError('Khong the ket noi Supabase: ' + e.message);
+        showLoginError('Khong the ket noi Supabase: ' + e.message);
         return;
     }
     
-    // Auto-login if session exists
-    const savedSession = sessionStorage.getItem('huayu_session');
-    if (savedSession) {
-        try {
-            const session = JSON.parse(savedSession);
-            currentUser = session.user;
-            await initApp();
-        } catch (e) {
-            sessionStorage.removeItem('huayu_session');
-        }
+    // Check existing session
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+        currentUser = await fetchCurrentUserProfile(session.user.id);
+        if (currentUser) await initApp();
     }
 });
 
@@ -126,7 +120,7 @@ function getActivityStatusColor(status) {
 }
 
 // ===== AUTH =====
-function showSupabaseMissingError(msg) {
+function showLoginError(msg) {
     const errorDiv = document.getElementById('loginError');
     if (errorDiv) {
         errorDiv.textContent = msg;
@@ -135,123 +129,73 @@ function showSupabaseMissingError(msg) {
     console.error(msg);
 }
 
-// ===== DEMO MODE (chay thu khong can Supabase) =====
-async function enterDemoMode() {
-    // Mock data
-    allProfiles = [
-        { id: 'demo-admin', full_name: 'Nguyen Van Admin', employee_id: 'ADMIN001', email: 'admin@huayu.vn', phone: '0901234567', organization: 'ban_hoat_dong', role: 'truong_ban', is_admin: true, bio: 'Quan tri vien he thong HUAYU HUB', avatar_url: '', cover_url: '', birth_date: '1990-01-01', created_at: new Date().toISOString() },
-        { id: 'demo-member', full_name: 'Tran Thi Member', employee_id: 'MEM001', email: 'member@huayu.vn', phone: '0912345678', organization: 'ban_truyen_thong', role: 'thanh_vien', is_admin: false, bio: 'Thanh vien moi cua team Truyen thong', avatar_url: '', cover_url: '', birth_date: '1995-05-05', created_at: new Date().toISOString() },
-        { id: 'demo-2', full_name: 'Le Van C', employee_id: 'MEM002', email: '', phone: '', organization: 'ban_ky_thuat', role: 'thanh_vien', is_admin: false, bio: '', avatar_url: '', cover_url: '', birth_date: '', created_at: new Date().toISOString() },
-        { id: 'demo-3', full_name: 'Pham Thi D', employee_id: 'MEM003', email: '', phone: '', organization: 'ban_doanh_nghiep', role: 'pho_ban', is_admin: false, bio: '', avatar_url: '', cover_url: '', birth_date: '', created_at: new Date().toISOString() },
-    ];
-    allTasks = [
-        { id: 'demo-task-1', title: 'Lap ke hoach tuan', description: 'Lap ke hoach hoat dong cho tuan toi', assignee_id: 'demo-member', priority: 'high', status: 'todo', deadline: '2026-08-15', created_at: new Date().toISOString() },
-        { id: 'demo-task-2', title: 'Viet bai PR', description: 'Viet bai pr cho su kien sap toi', assignee_id: 'demo-admin', priority: 'medium', status: 'in_progress', deadline: '2026-08-10', created_at: new Date().toISOString() },
-        { id: 'demo-task-3', title: 'Hop BDH', description: 'Hop ban dieu hanh dinh ky', assignee_id: 'demo-admin', priority: 'urgent', status: 'review', deadline: '2026-08-08', created_at: new Date().toISOString() },
-    ];
-    allPosts = [
-        { id: 'demo-post-1', user_id: 'demo-admin', content: 'Chao moi nguoi! HUAYU HUB da chinh thuc khoi dong. Hay cung nhau xay dung cong dong tot dep!', category: 'announcement', created_at: new Date(Date.now() - 86400000).toISOString() },
-        { id: 'demo-post-2', user_id: 'demo-member', content: 'Toi rat vui duoc tham gia team. Mong moi nguoi chi bao nhieu!', category: 'general', created_at: new Date(Date.now() - 3600000).toISOString() },
-    ];
-    allEvents = [
-        { id: 'demo-event-1', title: 'Hop tong ket thang 8', description: 'Hop tong ket hoat dong thang 8', start_date: '2026-08-30', end_date: '2026-08-30', location: 'Phong hop chinh', org_id: 'ban_hoat_dong', remind_days: 3, created_by: 'demo-admin', created_at: new Date().toISOString() },
-        { id: 'demo-event-2', title: 'Team building', description: 'Hoat dong team building hang nam', start_date: '2026-09-15', end_date: '2026-09-17', location: 'Resort Da Lat', org_id: 'ban_truyen_thong', remind_days: 7, created_by: 'demo-admin', created_at: new Date().toISOString() },
-    ];
-    allActivities = [
-        { id: 'demo-act-1', title: 'Tham gia cuoc thi Hackathon', description: 'Dang ky doi thi cuoc thi Hackathon', organization: 'ban_ky_thuat', activity_date: '2026-08-20', user_id: 'demo-member', status: 'pending', reviewed_by: null, reviewed_at: null, created_at: new Date().toISOString() },
-    ];
-    siteSettings = { site_name: 'HUAYU HUB (Demo)', slogan: 'He thong quan ly to chuc', logo_url: '', auth_bg_url: '' };
-    
-    currentUser = allProfiles[0]; // Login as admin
-    sessionStorage.setItem('huayu_session', JSON.stringify({ user: currentUser }));
-    applySiteSettings();
-    document.getElementById('authScreen').style.display = 'none';
-    document.getElementById('appScreen').style.display = 'flex';
-    document.getElementById('adminNavSection').style.display = 'flex';
-    document.getElementById('settingsBtn').style.display = 'flex';
-    updateSidebarProfile();
-    switchView('dashboard');
-    showToast('Chao mung den chế độ Demo! (Khong luu du lieu)', 'success');
+async function fetchCurrentUserProfile(authUserId) {
+    const { data: profile, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authUserId)
+        .single();
+    if (error) {
+        console.error('fetchCurrentUserProfile error:', error);
+        return null;
+    }
+    return profile;
 }
 
 // ===== AUTH =====
-function switchLoginTab(role) {
-    selectedRole = role;
-    document.querySelectorAll('.login-tab').forEach(tab => {
-        tab.classList.toggle('active', tab.dataset.role === role);
-    });
-    const hint = document.getElementById('loginHint');
-    if (role === 'admin') {
-        hint.textContent = 'Đăng nhập quản trị viên — có quyền quản lý thành viên và hệ thống';
-    } else {
-        hint.textContent = 'Đăng nhập bằng tên và mật khẩu do quản trị viên cấp';
-    }
-}
-
 async function handleLogin(event) {
     event.preventDefault();
-    const name = document.getElementById('loginName').value.trim();
+    const email = document.getElementById('loginEmail').value.trim();
     const password = document.getElementById('loginPassword').value;
     const errorEl = document.getElementById('loginError');
     const btn = document.getElementById('loginBtn');
 
     errorEl.style.display = 'none';
-    if (!name || !password) {
-        errorEl.textContent = 'Vui lòng nhập đầy đủ họ tên và mật khẩu';
-        errorEl.style.display = 'block';
+    if (!email || !password) {
+        showLoginError('Vui lòng nhập tài khoản và mật khẩu');
         return false;
     }
 
     btn.disabled = true;
-    btn.innerHTML = '<div class="spinner" style="width:18px;height:18px;border-width:2px;"></div> Đang đăng nhập...';
+    btn.textContent = 'Đang đăng nhập...';
 
     try {
-        // Step 1: Find profile by full_name
-        const { data: profile, error: rpcError } = await supabase
-            .rpc('get_profile_by_name', { p_full_name: name });
+        // Use Supabase Auth signInWithPassword
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: email,
+            password: password
+        });
 
-        if (rpcError) throw rpcError;
-        if (!profile || (Array.isArray(profile) && profile.length === 0)) {
-            throw new Error('Không tìm thấy tài khoản với tên này');
+        if (error) throw error;
+        if (!data.user) throw new Error('Đăng nhập thất bại');
+
+        // Fetch profile
+        const profile = await fetchCurrentUserProfile(data.user.id);
+        if (!profile) {
+            throw new Error('Không tìm thấy hồ sơ thành viên. Vui lòng liên hệ quản trị viên.');
         }
 
-        const userProfile = Array.isArray(profile) ? profile[0] : profile;
-
-        // Step 2: Check password against employee_id
-        if (userProfile.employee_id !== password) {
-            throw new Error('Mật khẩu không đúng. Mật khẩu là mã nhân viên của bạn');
-        }
-
-        // Step 3: Check role match with selected tab
-        if (selectedRole === 'admin' && !userProfile.is_admin) {
-            throw new Error('Tài khoản này không có quyền quản trị. Vui lòng đăng nhập bằng tab Thành viên');
-        }
-
-        // Step 4: Login success
-        currentUser = userProfile;
-        sessionStorage.setItem('huayu_session', JSON.stringify({ user: userProfile }));
+        currentUser = profile;
         await initApp();
         showToast('Đăng nhập thành công!', 'success');
 
     } catch (err) {
-        errorEl.textContent = err.message || 'Đăng nhập thất bại';
-        errorEl.style.display = 'block';
+        showLoginError(err.message || 'Đăng nhập thất bại. Kiểm tra tài khoản và mật khẩu.');
     } finally {
         btn.disabled = false;
-        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> Đăng nhập';
+        btn.textContent = 'Đăng nhập';
     }
     return false;
 }
 
-function handleLogout() {
-    sessionStorage.removeItem('huayu_session');
+async function handleLogout() {
+    await supabase.auth.signOut();
     currentUser = null;
     document.getElementById('appScreen').style.display = 'none';
     document.getElementById('authScreen').style.display = 'flex';
-    // Reset form
-    document.getElementById('loginName').value = '';
+    document.getElementById('loginEmail').value = '';
     document.getElementById('loginPassword').value = '';
-    switchLoginTab('member');
+    document.getElementById('loginError').style.display = 'none';
 }
 
 // ===== APP INIT =====
@@ -1134,7 +1078,7 @@ function renderAdminPanel(container) {
                                 ${escapeHtml(m.full_name || '')}
                                 <span class="role-badge ${m.is_admin ? (m.role === 'founder' ? 'founder' : 'co_founder') : 'member'}">${m.is_admin ? 'Admin' : 'Thành viên'}</span>
                             </div>
-                            <div class="admin-member-meta">${getRoleName(m.role)} • ${getOrgName(m.organization)} • Mã NV: ${escapeHtml(m.employee_id || '')}</div>
+                            <div class="admin-member-meta">${getRoleName(m.role)} • ${getOrgName(m.organization)}${m.email ? ' • ' + escapeHtml(m.email) : ''}</div>
                         </div>
                         <div class="admin-member-actions">
                             ${m.id !== currentUser.id ? `
@@ -1157,7 +1101,6 @@ function openCreateAccountModal() {
     document.getElementById('newAccountRole').innerHTML = getRoleList().map(r => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('');
     // Clear fields
     document.getElementById('newAccountName').value = '';
-    document.getElementById('newAccountEmpId').value = '';
     document.getElementById('newAccountPassword').value = '';
     document.getElementById('newAccountEmail').value = '';
     document.getElementById('newAccountPhone').value = '';
@@ -1167,7 +1110,6 @@ function openCreateAccountModal() {
 
 async function adminCreateAccount() {
     const name = document.getElementById('newAccountName').value.trim();
-    const empId = document.getElementById('newAccountEmpId').value.trim();
     const password = document.getElementById('newAccountPassword').value.trim();
     const org = document.getElementById('newAccountOrg').value;
     const role = document.getElementById('newAccountRole').value;
@@ -1175,31 +1117,70 @@ async function adminCreateAccount() {
     const phone = document.getElementById('newAccountPhone').value.trim();
     const isAdmin = document.getElementById('newAccountIsAdmin').checked;
 
-    if (!name || !empId || !password) {
-        showToast('Vui lòng nhập họ tên, mã nhân viên và mật khẩu', 'error');
+    if (!name || !email || !password) {
+        showToast('Vui lòng nhập họ tên, email và mật khẩu', 'error');
         return;
     }
-
-    if (password !== empId) {
-        // We set password = employee_id by default, but admin can set different
+    if (password.length < 6) {
+        showToast('Mật khẩu phải tối thiểu 6 ký tự', 'error');
+        return;
     }
 
     try {
         showLoading(true);
-        const { data, error } = await supabase.from('profiles').insert({
-            full_name: name,
-            employee_id: empId,
-            password_hash: password, // stored as employee_id equivalent for login
-            organization: org,
-            role: role,
-            email: email || null,
-            phone: phone || null,
-            is_admin: isAdmin
-        }).select();
 
-        if (error) throw error;
-        showToast(`Đã tạo tài khoản cho ${name}`, 'success');
+        // Save current admin session
+        const { data: { session: adminSession } } = await supabase.auth.getSession();
+
+        // Step 1: Create auth user via signUp
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+            email: email,
+            password: password,
+            options: {
+                data: { full_name: name }
+            }
+        });
+
+        if (signUpError) throw signUpError;
+        if (!signUpData.user) throw new Error('Không thể tạo tài khoản');
+
+        const newUserId = signUpData.user.id;
+
+        // Step 2: Update the profile that was auto-created by the trigger
+        const { error: profileError } = await supabase.from('profiles')
+            .update({
+                full_name: name,
+                organization: org,
+                role: role,
+                phone: phone || null,
+                is_admin: isAdmin
+            })
+            .eq('id', newUserId);
+
+        if (profileError) {
+            console.warn('Profile update error:', profileError);
+        }
+
+        // Step 3: If email confirmation is required, auto-confirm via admin API
+        // (Only works if service_role key is configured; otherwise instruct admin)
+        if (!signUpData.session && signUpData.user) {
+            // The trigger created the profile, but user may need email confirmation
+            // Try to update profile directly (RLS allows it with anon key per our policies)
+        }
+
+        // Step 4: Restore admin session (signUp may have changed the current user)
+        if (adminSession) {
+            await supabase.auth.setSession({
+                access_token: adminSession.access_token,
+                refresh_token: adminSession.refresh_token
+            });
+        }
+
+        showToast(`Đã tạo tài khoản cho ${name}. Email: ${email}`, 'success');
         closeModal('createAccountModal');
+        await loadAllData();
+        renderCurrentView();
+
     } catch (e) {
         showToast('Lỗi: ' + e.message, 'error');
     } finally {
@@ -1230,15 +1211,15 @@ async function toggleAdminRole(userId, makeAdmin) {
 async function deleteAccount(userId) {
     const user = allProfiles.find(p => p.id === userId);
     if (!user) return;
-    if (!confirm(`Xác nhận xóa tài khoản của ${user.full_name}? Hành động này không thể hoàn tác.`)) return;
+    if (!confirm(`Xac nhan xoa tai khoan cua ${user.full_name}?\n\nLuu y: Ho so thanh vien se bi xoa. De xoa hoan toan tai khoan dang nhap, ban can vao Supabase Dashboard > Authentication > Users de xoa user thu cong.`)) return;
 
     try {
         showLoading(true);
         const { error } = await supabase.from('profiles').delete().eq('id', userId);
         if (error) throw error;
-        showToast(`Đã xóa tài khoản ${user.full_name}`, 'success');
+        showToast(`Da xoa ho so ${user.full_name}. (Nho vao Supabase Dashboard xoa Auth user neu can)`, 'success');
     } catch (e) {
-        showToast('Lỗi: ' + e.message, 'error');
+        showToast('Loi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
@@ -1308,8 +1289,8 @@ function openProfileModal(userId) {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
             </div>
             <div class="profile-info-text">
-                <span class="profile-info-label">Mã nhân viên</span>
-                <span class="profile-info-value">${escapeHtml(user.employee_id || 'Chưa có')}</span>
+                <span class="profile-info-label">Vai trò</span>
+                <span class="profile-info-value">${getRoleName(user.role)}${user.is_admin ? ' (Admin)' : ''}</span>
             </div>
         </div>
     `;
@@ -1415,24 +1396,17 @@ async function uploadCover() {
 }
 
 async function changePassword() {
-    const currentPw = document.getElementById('currentPassword').value;
     const newPw = document.getElementById('newPassword').value;
     const confirmPw = document.getElementById('confirmPassword').value;
 
-    if (!currentPw || !newPw || !confirmPw) { showToast('Vui lòng nhập đầy đủ', 'error'); return; }
-    if (currentPw !== currentUser.employee_id) { showToast('Mật khẩu hiện tại không đúng', 'error'); return; }
+    if (!newPw || !confirmPw) { showToast('Vui lòng nhập đầy đủ', 'error'); return; }
     if (newPw !== confirmPw) { showToast('Xác nhận mật khẩu không khớp', 'error'); return; }
-    if (newPw.length < 4) { showToast('Mật khẩu mới quá ngắn', 'error'); return; }
+    if (newPw.length < 6) { showToast('Mật khẩu mới quá ngắn (tối thiểu 6 ký tự)', 'error'); return; }
 
     try {
         showLoading(true);
-        const { error } = await supabase.from('profiles')
-            .update({ employee_id: newPw })
-            .eq('id', currentUser.id);
+        const { error } = await supabase.auth.updateUser({ password: newPw });
         if (error) throw error;
-        currentUser.employee_id = newPw;
-        sessionStorage.setItem('huayu_session', JSON.stringify({ user: currentUser }));
-        document.getElementById('currentPassword').value = '';
         document.getElementById('newPassword').value = '';
         document.getElementById('confirmPassword').value = '';
         showToast('Đã đổi mật khẩu thành công', 'success');
