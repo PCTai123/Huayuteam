@@ -11,7 +11,7 @@
    Project Settings > API > Project URL & anon key
    ------------------------------------------------------------------ */
 const SUPABASE_URL = 'https://oztdqkbxrzsekxzhzhis.supabase.co'; // TODO: Thay bang URL that
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im96dGRxa2J4cnpzZWt4emh6aGlzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYxMDE4OTcsImV4cCI6MjEwMTY3Nzg5N30.CMIIJyM4qTKjAy9_dEm7quNpjj8IRZ-lQ_hdEb1P5fI'; // TODO: Thay bang key that
+const SUPABASE_ANON_KEY = 'sb_publishable_bd48b4JMZywG6LH2VVkJTw_o-x-c8Tn'; // TODO: Thay bang key that
 
 /* ------------------------------------------------------------------
    2. STORAGE BUCKET NAME
