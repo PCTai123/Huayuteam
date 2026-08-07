@@ -1,690 +1,535 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HUAYU HUB - He thong quan ly</title>
-<link rel="stylesheet" href="styles.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HUAYU HUB</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
-<!-- AUTH SCREEN -->
+<!-- ============================================================
+     AUTH SCREEN
+     ============================================================ -->
 <div id="authScreen" class="auth-screen">
-<div class="auth-card">
-<div class="auth-logo-wrap">
-<img id="siteLogo" class="auth-logo-img" src="logo.jpg" alt="HUAYU HUB Logo" onerror="this.style.display='none'; document.getElementById('fallbackLogo').style.display='flex';">
-<div id="fallbackLogo" class="auth-logo" style="display:none;">
-<svg viewBox="0 0 120 120" width="80" height="80">
-<circle cx="60" cy="60" r="55" fill="none" stroke="#B91C1C" stroke-width="3"/>
-<circle cx="60" cy="60" r="48" fill="none" stroke="#D97706" stroke-width="1.5" opacity="0.6"/>
-<text x="60" y="52" text-anchor="middle" font-size="28" font-weight="800" fill="#B91C1C" font-family="Inter">H</text>
-<text x="60" y="72" text-anchor="middle" font-size="12" font-weight="600" fill="#D97706" font-family="Inter">HUAYU</text>
-</svg>
-</div>
-</div>
-<h1 class="auth-title">HUAYU HUB</h1>
-<p class="auth-subtitle" id="siteTagline">Cung nhau lon khoen - Cung nhau toa sang</p>
+    <div class="auth-card">
+        <div class="auth-logo-wrap">
+            <div class="auth-logo" id="authLogoWrap">
+                <img id="authLogoImg" class="auth-logo-img" src="" alt="Logo" onerror="this.style.display='none'">
+            </div>
+        </div>
+        <h1 class="auth-title" id="authSiteName">HUAYU HUB</h1>
+        <p class="auth-subtitle" id="authSiteSlogan">He thong quan ly to chuc</p>
 
-<form id="loginForm" class="auth-form" onsubmit="handleLogin(event)">
-<div class="form-group">
-<label>Ho va ten</label>
-<div class="input-wrap">
-<svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-<input type="text" id="loginName" placeholder="Nhap ho ten day du" required autocomplete="name">
-</div>
-</div>
-<div class="form-group">
-<label>Ma thanh vien</label>
-<div class="input-wrap">
-<svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-<input type="text" id="loginCode" placeholder="Nhap ma thanh vien (do Admin cap)" required>
-</div>
-</div>
-<div class="form-group">
-<label>Mat khau</label>
-<div class="input-wrap">
-<svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-<input type="password" id="loginPassword" placeholder="Nhap mat khau" required autocomplete="current-password">
-</div>
-</div>
-<p class="auth-hint">Tai khoan chi duoc cap boi Admin. Lien he Admin neu chua co tai khoan.</p>
-<button type="submit" class="btn-primary btn-full" id="loginBtn">Dang Nhap</button>
-<p class="auth-error" id="loginError"></p>
-</form>
-</div>
+        <!-- Login Tabs -->
+        <div class="login-tabs">
+            <button class="login-tab active" data-role="member" onclick="switchLoginTab('member')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                Thành viên
+            </button>
+            <button class="login-tab" data-role="admin" onclick="switchLoginTab('admin')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                Quản trị
+            </button>
+        </div>
+
+        <form id="loginForm" class="auth-form" onsubmit="return handleLogin(event)">
+            <div class="form-group">
+                <label for="loginName">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    Họ và tên
+                </label>
+                <div class="input-wrap">
+                    <input type="text" id="loginName" placeholder="Nguyen Van A" autocomplete="off" required>
+                    <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="loginPassword">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    Mật khẩu
+                </label>
+                <div class="input-wrap">
+                    <input type="password" id="loginPassword" placeholder="••••••••" autocomplete="current-password" required>
+                    <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+            </div>
+            <div class="auth-hint" id="loginHint">
+                Đăng nhập bằng tên và mật khẩu do quản trị viên cấp
+            </div>
+            <div id="loginError" class="auth-error" style="display:none;"></div>
+            <button type="submit" class="btn-primary btn-full" id="loginBtn" style="margin-top: 8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+                Đăng nhập
+            </button>
+        </form>
+    </div>
 </div>
 
-<!-- APP SCREEN -->
+<!-- ============================================================
+     APP SCREEN
+     ============================================================ -->
 <div id="appScreen" class="app-screen" style="display:none;">
 
-<!-- SIDEBAR -->
-<aside class="sidebar" id="sidebar">
-<div class="sidebar-brand">
-<div class="brand-logo">
-<img id="appLogo" class="brand-logo-img" src="" alt="HUAYU HUB" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-<div style="display:none;">
-<svg viewBox="0 0 40 40" width="32" height="32">
-<circle cx="20" cy="20" r="18" fill="none" stroke="#B91C1C" stroke-width="2"/>
-<text x="20" y="25" text-anchor="middle" font-size="16" font-weight="800" fill="#B91C1C">H</text>
-</svg>
-</div>
-</div>
-<div class="brand-text">
-<div class="brand-name">HUAYU HUB</div>
-<div class="brand-tag" id="appTagline">Cung nhau lon khoen - Cung nhau toa sang</div>
-</div>
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-logo">
+                <img id="sidebarLogo" class="brand-logo-img" src="" alt="Logo" onerror="this.style.display='none'">
+            </div>
+            <div class="brand-text">
+                <div class="brand-name" id="sidebarBrandName">HUAYU HUB</div>
+                <div class="brand-tag" id="sidebarBrandTag">He thong quan ly</div>
+            </div>
+            <button class="icon-btn" onclick="openSettingsModal()" id="settingsBtn" style="display:none;" title="Cài đặt">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+        </div>
+
+        <!-- Admin Only Nav -->
+        <div class="sidebar-admin-btn" id="adminNavSection" style="display:none;">
+            <span class="admin-badge">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                Quản trị viên
+            </span>
+            <button class="nav-item" data-view="admin" onclick="switchView('admin')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Quản lý thành viên
+            </button>
+        </div>
+
+        <nav class="sidebar-nav">
+            <button class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                Tổng quan
+            </button>
+            <button class="nav-item" data-view="org" onclick="switchView('org')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Sơ đồ tổ chức
+            </button>
+            <button class="nav-item" data-view="board" onclick="switchView('board')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                Bảng tin & Nhiệm vụ
+            </button>
+            <button class="nav-item" data-view="calendar" onclick="switchView('calendar')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                Lịch
+            </button>
+            <button class="nav-item" data-view="activities" onclick="switchView('activities')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                Hoạt động
+            </button>
+        </nav>
+
+        <!-- Profile Card -->
+        <div class="profile-card" onclick="openProfileModal(currentUser.id)">
+            <img id="navAvatar" class="profile-avatar" src="" alt="" onerror="this.src='data:image/svg+xml;utf8,&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 40 40&quot;&gt;&lt;rect width=&quot;40&quot; height=&quot;40&quot; fill=&quot;%23F5F0E8&quot;/&gt;&lt;text x=&quot;20&quot; y=&quot;26&quot; text-anchor=&quot;middle&quot; font-size=&quot;16&quot; fill=&quot;%23A8A29E&quot;&gt;U&lt;/text&gt;&lt;/svg&gt;'">
+            <div class="profile-info">
+                <div class="profile-name" id="navProfileName">Đang tải...</div>
+                <div class="profile-role" id="navProfileRole">Thành viên</div>
+            </div>
+            <svg class="profile-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="mobile-menu-btn" onclick="toggleSidebar()">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y2="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                </button>
+                <h2 class="topbar-title" id="topbarTitle">Tổng quan</h2>
+            </div>
+            <div class="topbar-right">
+                <div class="search-box">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="16" x2="16.11" y2="16.89"/></svg>
+                    <input type="text" id="globalSearch" placeholder="Tìm kiếm...">
+                </div>
+                <button class="btn-logout" onclick="handleLogout()" title="Đăng xuất">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                </button>
+ button
+            </div>
+        </header>
+
+        <div id="viewContainer" class="view-container">
+            <!-- Views rendered here -->
+        </div>
+    </div>
 </div>
 
-<!-- Admin: Create Account + Settings Buttons -->
-<div class="sidebar-admin-btn" id="adminCreateBtn" style="display:none;">
-<button class="btn-gold btn-full" onclick="openCreateAccountModal()">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-<span>Cap tai khoan moi</span>
-</button>
-<button class="btn-outline btn-full" style="margin-top:8px;" onclick="openSettingsModal()">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-<span>Cai dat website</span>
-</button>
-</div>
-
-<!-- Navigation -->
-<nav class="sidebar-nav">
-<button class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
-<span>Dashboard</span>
-</button>
-<button class="nav-item" data-view="org" onclick="switchView('org')">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-<span>He thong to chuc</span>
-</button>
-<button class="nav-item" data-view="board" onclick="switchView('board')">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-<span>Bang tin & Task</span>
-</button>
-<button class="nav-item" data-view="calendar" onclick="switchView('calendar')">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-<span>Lich lam viec</span>
-</button>
-<button class="nav-item" data-view="activities" onclick="switchView('activities')">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-<span>Hoat dong ngoai khoa</span>
-</button>
-</nav>
-
-<!-- Profile Card -->
-<div class="profile-card" id="profileCard" onclick="openProfileModal()">
-<img class="profile-avatar" id="sidebarAvatar" src="" alt="">
-<div class="profile-info">
-<div class="profile-name" id="sidebarName">User</div>
-<div class="profile-role" id="sidebarRole">Thanh vien</div>
-</div>
-<div class="profile-arrow">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-</div>
-</div>
-</aside>
-
-<!-- MAIN CONTENT -->
-<main class="main-content">
-
-<header class="topbar">
-<div class="topbar-left">
-<button class="mobile-menu-btn" onclick="toggleSidebar()">
-<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-</button>
-<h2 class="topbar-title" id="topbarTitle">Dashboard</h2>
-</div>
-<div class="topbar-right">
-<div class="search-box">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-<input type="text" id="searchInput" placeholder="Tim kiem..." oninput="handleSearch(this.value)">
-</div>
-<button class="btn-logout" onclick="handleLogout()" title="Dang xuat">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-</button>
-</div>
-</header>
-
-<!-- DASHBOARD VIEW -->
-<div id="dashboardView" class="view-container">
-<div class="dashboard-header">
-<h2>Xin chao, <span id="dashGreetingName">Ban</span> <span class="wave">👋</span></h2>
-<p class="dash-sub">Tong quan hoat dong cua Huayu Hub hom nay</p>
-</div>
-<div class="stats-row" id="dashStats"></div>
-<div class="dashboard-grid">
-<div class="dash-section">
-<h3 class="dash-section-title">Task gan day <button class="link-sm" onclick="switchView('board')">Xem tat ca</button></h3>
-<div class="dash-list" id="dashTasks"></div>
-</div>
-<div class="dash-section">
-<h3 class="dash-section-title">Bang tin moi <button class="link-sm" onclick="switchView('board')">Xem tat ca</button></h3>
-<div class="dash-list" id="dashPosts"></div>
-</div>
-<div class="dash-section">
-<h3 class="dash-section-title">Hoat dong ngoai khoa <button class="link-sm" onclick="switchView('activities')">Xem tat ca</button></h3>
-<div class="dash-list" id="dashActivities"></div>
-</div>
-<div class="dash-section">
-<h3 class="dash-section-title">Lich sap toi <button class="link-sm" onclick="switchView('calendar')">Xem lich</button></h3>
-<div class="dash-list" id="dashEvents"></div>
-</div>
-</div>
-</div>
-
-<!-- ORG VIEW -->
-<div id="orgView" class="view-container" style="display:none;">
-<div class="org-header">
-<h2>He thong to chuc</h2>
-<p>Sap xep theo cap bac va team</p>
-</div>
-<div class="org-tree" id="orgTree"></div>
-</div>
-
-<!-- BOARD VIEW -->
-<div id="boardView" class="view-container" style="display:none;">
-<div class="board-tabs">
-<button class="board-tab active" data-tab="posts" onclick="switchBoardTab('posts')">Bang tin</button>
-<button class="board-tab" data-tab="tasks" onclick="switchBoardTab('tasks')">Task Board</button>
-</div>
-<div id="postsTab" class="board-tab-content">
-<div class="post-composer">
-<div class="post-composer-header">
-<img class="post-composer-avatar" id="composerAvatar" src="" alt="">
-<span id="composerName">Ban</span>
-</div>
-<textarea id="postContent" rows="3" placeholder="Chia se thong bao, y tuong hoac cap nhat cong viec..."></textarea>
-<div class="post-composer-footer">
-<select id="postCategory">
-<option value="general">Chung</option>
-<option value="announcement">Thong bao</option>
-<option value="task">Task</option>
-<option value="discussion">Thao luan</option>
-</select>
-<button class="btn-primary" onclick="createPost()">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-Dang bai
-</button>
-</div>
-</div>
-<div class="posts-feed" id="postsFeed"></div>
-</div>
-<div id="tasksTab" class="board-tab-content" style="display:none;">
-<div class="kanban-actions">
-<button class="btn-primary" onclick="openTaskModal()">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-Tao Task
-</button>
-</div>
-<div class="kanban-board" id="kanbanBoard"></div>
-</div>
-</div>
-
-<!-- CALENDAR VIEW -->
-<div id="calendarView" class="view-container" style="display:none;">
-<div class="calendar-header">
-<h2>Lich lam viec</h2>
-<button class="btn-primary" onclick="openEventModal()">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-Them su kien
-</button>
-</div>
-<div class="calendar-wrapper" id="calendarWrapper"></div>
-</div>
-
-<!-- ACTIVITIES VIEW -->
-<div id="activitiesView" class="view-container" style="display:none;">
-<div class="activities-header">
-<h2>Hoat dong ngoai khoa</h2>
-<button class="btn-primary" onclick="openActivityModal()">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-Them hoat dong
-</button>
-</div>
-<div class="activities-filters">
-<button class="filter-btn active" data-filter="all" onclick="filterActivities('all')">Tat ca</button>
-<button class="filter-btn" data-filter="pending" onclick="filterActivities('pending')">Cho duyet</button>
-<button class="filter-btn" data-filter="approved" onclick="filterActivities('approved')">Da duyet</button>
-<button class="filter-btn" data-filter="rejected" onclick="filterActivities('rejected')">Da tu choi</button>
-</div>
-<div class="activities-list" id="activitiesList"></div>
-</div>
-
-</main>
-</div>
-
-<!-- MODALS -->
-
-<!-- CREATE ACCOUNT MODAL -->
+<!-- ============================================================
+     MODAL: CREATE ACCOUNT (Admin)
+     ============================================================ -->
 <div id="createAccountModal" class="modal-overlay" style="display:none;">
-<div class="modal">
-<div class="modal-header">
-<h3>Cap tai khoan moi</h3>
-<button class="icon-btn" onclick="closeCreateAccountModal()">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-</button>
-</div>
-<form onsubmit="handleCreateAccount(event)" class="modal-body">
-<div class="form-row">
-<div class="form-group">
-<label>Ho va ten <span class="required">*</span></label>
-<input type="text" id="newFullName" placeholder="Nguyen Van A" required>
-</div>
-<div class="form-group">
-<label>Ma thanh vien <span class="required">*</span></label>
-<input type="text" id="newMemberCode" placeholder="MEM001" required style="text-transform:uppercase;">
-</div>
-</div>
-<div class="form-row">
-<div class="form-group">
-<label>Chuc vu <span class="required">*</span></label>
-<select id="newRole" required>
-<option value="">-- Chon chuc vu --</option>
-<option value="founder">Founder</option>
-<option value="co_founder">Co-Founder</option>
-<option value="member">Thanh vien</option>
-</select>
-</div>
-<div class="form-group">
-<label>Team / To</label>
-<select id="newTeam">
-<option value="">-- Khong thuoc team --</option>
-<option value="design">Design</option>
-<option value="content">Content</option>
-<option value="tro_giang">Tro giang</option>
-<option value="hau_can">Hau can</option>
-<option value="truyen_thong">Truyen thong</option>
-</select>
-</div>
-</div>
-<div class="form-group">
-<label>Mat khau mac dinh <span class="required">*</span></label>
-<input type="text" id="newPassword" value="HuayuHub123" required>
-<p class="form-hint">Thanh vien co the doi mat khau sau khi dang nhap</p>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn-secondary" onclick="closeCreateAccountModal()">Huy</button>
-<button type="submit" class="btn-primary">Tao tai khoan</button>
-</div>
-</form>
-</div>
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3>Tạo tài khoản mới</h3>
+            <button class="modal-close" onclick="closeModal('createAccountModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Họ và tên <span class="required">*</span></label>
+                <input type="text" id="newAccountName" placeholder="VD: Tran Thi B">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Mã nhân viên <span class="required">*</span></label>
+                    <input type="text" id="newAccountEmpId" placeholder="VD: NV001">
+                </div>
+                <div class="form-group">
+                    <label>Mật khẩu <span class="required">*</span></label>
+                    <input type="text" id="newAccountPassword" placeholder="Mật khẩu mặc định">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Ban/Phòng <span class="required">*</span></label>
+                    <select id="newAccountOrg"></select>
+                </div>
+                <div class="form-group">
+                    <label>Vai trò <span class="required">*</span></label>
+                    <select id="newAccountRole"></select>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="newAccountEmail" placeholder="email@example.com">
+            </div>
+            <div class="form-group">
+                <label>Số điện thoại</label>
+    <input type="tel" id="newAccountPhone" placeholder="0xxx xxx xxx">
+            </div>
+            <div class="form-group">
+                <label>Vai trò quản trị</label>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="newAccountIsAdmin">
+                    <label for="newAccountIsAdmin">Cấp quyền quản trị viên (Admin)</label>
+                </div>
+                <div class="form-hint">Nếu tích chọn, thành viên này sẽ có quyền quản trị như bạn</div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('createAccountModal')">Hủy</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary" onclick="adminCreateAccount()">Tạo tài khoản</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- PROFILE MODAL -->
+<!-- ============================================================
+     MODAL: PROFILE
+     ============================================================ -->
 <div id="profileModal" class="modal-overlay" style="display:none;">
-<div class="modal modal-lg profile-modal">
-<div class="profile-cover" id="profileCover">
-<div class="profile-cover-overlay"></div>
-<button class="cover-change-btn" id="coverChangeBtn" onclick="document.getElementById('coverUpload').click()" title="Doi anh bia">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-Doi anh bia
-</button>
-<input type="file" id="coverUpload" accept="image/*" style="display:none;" onchange="handleCoverUpload(event)">
-</div>
-<div class="profile-header">
-<div class="profile-avatar-wrap">
-<img class="profile-modal-avatar" id="profileModalAvatar" src="" alt="">
-<button class="avatar-change-btn" id="avatarChangeBtn" onclick="document.getElementById('avatarUpload').click()" title="Doi anh dai dien">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-</button>
-<input type="file" id="avatarUpload" accept="image/*" style="display:none;" onchange="handleAvatarUpload(event)">
-</div>
-<div class="profile-modal-info">
-<h2 id="profileModalName">Ten</h2>
-<p id="profileModalRole">Chuc vu</p>
-<p id="profileModalTeam">Team</p>
-</div>
-</div>
-<div class="profile-body">
-<div class="profile-section">
-<h4>Thong tin ca nhan</h4>
-<div class="profile-info-list">
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Ma thanh vien</span>
-<span class="profile-info-value" id="profileCode">-</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Ngay sinh</span>
-<span class="profile-info-value" id="profileBirth">Chua cap nhat</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Dien thoai</span>
-<span class="profile-info-value" id="profilePhone">Chua cap nhat</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Email</span>
-<span class="profile-info-value" id="profileEmail">-</span>
-</div>
-</div>
-</div>
-</div>
-<div class="profile-section">
-<h4>Gioi thieu</h4>
-<div class="profile-bio-card">
-<p id="profileBio">Chua co gioi thieu.</p>
-</div>
-</div>
-<div class="profile-section" id="profileEditSection" style="display:none;">
-<h4>Chinh sua thong tin</h4>
-<div class="form-group">
-<label>So dien thoai</label>
-<input type="tel" id="editPhone" placeholder="0123456789">
-</div>
-<div class="form-group">
-<label>Ngay sinh</label>
-<input type="date" id="editBirth">
-</div>
-<div class="form-group">
-<label>Gioi thieu</label>
-<textarea id="editBio" rows="3" placeholder="Gioi thieu ve ban than..."></textarea>
-</div>
-<button class="btn-primary" onclick="saveProfile()">Luu thay doi</button>
-</div>
-<div class="profile-section" id="passwordChangeSection" style="display:none;">
-<h4>Doi mat khau</h4>
-<div class="form-group">
-<label>Mat khau hien tai</label>
-<input type="password" id="currentPassword" placeholder="Nhap mat khau hien tai">
-</div>
-<div class="form-group">
-<label>Mat khau moi</label>
-<input type="password" id="newPasswordInput" placeholder="Nhap mat khau moi (it nhat 6 ky tu)">
-</div>
-<div class="form-group">
-<label>Xac nhan mat khau moi</label>
-<input type="password" id="confirmPassword" placeholder="Nhap lai mat khau moi">
-</div>
-<button class="btn-primary" onclick="changePassword()">Doi mat khau</button>
-</div>
-</div>
-</div>
-<div class="modal-footer" style="justify-content:center;">
-<button class="btn-secondary" onclick="closeProfileModal()">Dong</button>
-<button class="btn-outline" id="editProfileBtn" onclick="toggleProfileEdit()">Chinh sua</button>
-</div>
-</div>
+    <div class="modal modal-lg profile-modal">
+        <div class="modal-header">
+            <h3>Hồ sơ cá nhân</h3>
+            <button class="modal-close" onclick="closeModal('profileModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="profile-cover" id="profileCover">
+                <div class="profile-cover-overlay"></div>
+                <button class="cover-change-btn" id="coverChangeBtn" onclick="uploadCover()" style="display:none;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                    Đổi ảnh bìa
+                </button>
+            </div>
+            <div class="profile-header">
+                <div class="profile-avatar-wrap">
+                    <img id="profileModalAvatar" class="profile-modal-avatar" src="" alt="">
+                    <button class="avatar-change-btn" id="avatarChangeBtn" onclick="uploadAvatar()" style="display:none;">
+                        <svg width="14"  height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                    </button>
+                </div>
+                <div class="profile-modal-info">
+                    <h2 id="profileModalName"></h2>
+                    <p id="profileModalRole"></p>
+                    <p id="profileModalOrg"></p>
+                </div>
+            </div>
+            <div class="profile-body">
+                <div class="profile-section">
+                    <h4>Thông tin liên hệ</h4>
+                    <div class="profile-info-list" id="profileInfoList">
+                        <!-- Rendered by JS -->
+                    </div>
+                </div>
+                <div class="profile-section" id="profileBioSection">
+                    <h4>Giới thiệu</h4>
+                    <div class="profile-bio-card">
+                        <p id="profileBioText"></p>
+                    </div>
+                </div>
+
+                <!-- Password Change (only for own profile) -->
+                <div class="profile-section" id="passwordChangeSection" style="display:none;">
+                    <h4>Đổi mật khẩu</h4>
+                    <div class="form-group">
+                        <label>Mật khẩu hiện tại</label>
+                        <input type="password" id="currentPassword" placeholder="Nhập mật khẩu hiện tại">
+                    </div>
+                    <div class="form-group">
+                        <label>Mật khẩu mới</label>
+                        <input type="password" id="newPassword" placeholder="Nhập mật khẩu mới">
+                    </div>
+                    <div class="form-group">
+                        <label>Xác nhận mật khẩu mới</label>
+                        <input type="password" id="confirmPassword" placeholder="Nhập lại mật khẩu mới">
+                    </div>
+                    <button class="btn-primary btn-sm" onclick="changePassword()">Đổi mật khẩu</button>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('profileModal')">Đóng</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary btn-sm" id="editProfileBtn" onclick="openEditProfile()" style="display:none;">Chỉnh sửa</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- TASK MODAL -->
+<!-- ============================================================
+     MODAL: TASK
+     ============================================================ -->
 <div id="taskModal" class="modal-overlay" style="display:none;">
-<div class="modal">
-<div class="modal-header">
-<h3 id="taskModalTitle">Tao Task Moi</h3>
-<button class="icon-btn" onclick="closeTaskModal()">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-</button>
-</div>
-<form id="taskForm" onsubmit="handleTaskSubmit(event)" class="modal-body">
-<input type="hidden" id="taskId">
-<div class="form-group">
-<label>Tieu de <span class="required">*</span></label>
-<input type="text" id="taskTitle" placeholder="VD: Thiet ke banner event" required maxlength="200">
-</div>
-<div class="form-row">
-<div class="form-group">
-<label>Trang thai</label>
-<select id="taskStatus"><option value="todo">To Do</option><option value="in_progress">In Progress</option><option value="review">Review</option><option value="done">Done</option></select>
-</div>
-<div class="form-group">
-<label>Do uu tien</label>
-<select id="taskPriority"><option value="low">Thap</option><option value="medium" selected>Trung binh</option><option value="high">Cao</option><option value="urgent">Khan cap</option></select>
-</div>
-</div>
-<div class="form-row">
-<div class="form-group">
-<label>Nguoi phu trach</label>
-<select id="taskAssignee"><option value="">-- Chon thanh vien --</option></select>
-</div>
-<div class="form-group">
-<label>Team</label>
-<select id="taskTeam"><option value="">-- Chon team --</option><option value="design">Design</option><option value="content">Content</option><option value="tro_giang">Tro giang</option><option value="hau_can">Hau can</option><option value="truyen_thong">Truyen thong</option></select>
-</div>
-</div>
-<div class="form-group">
-<label>Deadline</label>
-<input type="date" id="taskDeadline">
-</div>
-<div class="form-group">
-<label>Mo ta</label>
-<textarea id="taskDescription" rows="3" placeholder="Mo ta chi tiet..."></textarea>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn-danger" id="deleteTaskBtn" style="display:none;" onclick="handleDeleteTask()">Xoa</button>
-<div class="modal-footer-right">
-<button type="button" class="btn-secondary" onclick="closeTaskModal()">Huy</button>
-<button type="submit" class="btn-primary" id="saveTaskBtn">Luu</button>
-</div>
-</div>
-</form>
-</div>
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3 id="taskModalTitle">Tạo nhiệm vụ</h3>
+            <button class="modal-close" onclick="closeModal('taskModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Tiêu đề <span class="required">*</span></label>
+                <input type="text" id="taskTitle" placeholder="Nhập tiêu đề nhiệm vụ">
+            </div>
+            <div class="form-group">
+                <label>Mô tả</label>
+                <textarea id="taskDesc" rows="3" placeholder="Mô tả chi tiết..."></textarea>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Người phụ trách</label>
+                    <select id="taskAssignee"></select>
+                </div>
+                <div class="form-group">
+                    <label>Ưu tiên</label>
+                    <select id="taskPriority">
+                        <option value="low">Thấp</option>
+                        <option value="medium" selected>Trung bình</option>
+                        <option value="high">Cao</option>
+                        <option value="urgent">Khẩn cấp</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Hạn chót</label>
+                    <input type="date" id="taskDeadline">
+                </div>
+                <div class="form-group">
+                    <label>Trạng thái</label>
+                    <select id="taskStatus">
+                        <option value="todo">Cần làm</option>
+                        <option value="in_progress">Đang làm</option>
+                        <option value="review">Chờ duyệt</option>
+                        <option value="done">Hoàn thành</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('taskModal')">Hủy</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary" id="saveTaskBtn" onclick="saveTask()">Lưu nhiệm vụ</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- EVENT MODAL -->
+<!-- ============================================================
+     MODAL: EVENT
+     ============================================================ -->
 <div id="eventModal" class="modal-overlay" style="display:none;">
-<div class="modal">
-<div class="modal-header">
-<h3 id="eventModalTitle">Them Su Kien</h3>
-<button class="icon-btn" onclick="closeEventModal()">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-</button>
-</div>
-<form id="eventForm" onsubmit="handleEventSubmit(event)" class="modal-body">
-<input type="hidden" id="eventId">
-<div class="form-group">
-<label>Ten su kien <span class="required">*</span></label>
-<input type="text" id="eventTitle" placeholder="VD: Hop Team Design" required>
-</div>
-<div class="form-row">
-<div class="form-group">
-<label>Ngay bat dau <span class="required">*</span></label>
-<input type="datetime-local" id="eventDate" required>
-</div>
-<div class="form-group">
-<label>Ngay ket thuc</label>
-<input type="datetime-local" id="eventEndDate">
-</div>
-</div>
-<div class="form-group">
-<label>Dia diem</label>
-<input type="text" id="eventLocation" placeholder="Phong hop A / Online">
-</div>
-<div class="form-group">
-<label>Mo ta</label>
-<textarea id="eventDescription" rows="2" placeholder="Chi tiet su kien..."></textarea>
-</div>
-<div class="form-group checkbox-group">
-<input type="checkbox" id="eventRemind">
-<label for="eventRemind">Gui nhac nho qua email</label>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn-danger" id="deleteEventBtn" style="display:none;" onclick="handleDeleteEvent()">Xoa</button>
-<div class="modal-footer-right">
-<button type="button" class="btn-secondary" onclick="closeEventModal()">Huy</button>
-<button type="submit" class="btn-primary">Luu</button>
-</div>
-</div>
-</form>
-</div>
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="eventModalTitle">Tạo sự kiện</h3>
+            <button class="modal-close" onclick="closeModal('eventModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Tên sự kiện <span class="required">*</span></label>
+                <input type="text" id="eventTitle" placeholder="Nhập tên sự kiện">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Ngày bắt đầu <span class="required">*</span></label>
+                    <input type="date" id="eventStart" required>
+                </div>
+                <div class="form-group">
+                    <label>Ngày kết thúc</label>
+                    <input type="date" id="eventEnd">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Địa điểm</label>
+                <input type="text" id="eventLocation" placeholder="Địa điểm tổ chức">
+            </div>
+            <div class="form-group">
+                <label>Mô tả</label>
+                <textarea id="eventDesc" rows="3" placeholder="Mô tả sự kiện..."></textarea>
+            </div>
+            <div class="form-group">
+                <label>Nhắc nhở trước</label>
+                <select id="eventRemindDays">
+                    <option value="0">Không nhắc</option>
+                    <option value="1">1 ngày trước</option>
+                    <option value="3" selected>3 ngày trước</option>
+                    <option value="7">1 tuần trước</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('eventModal')">Hủy</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary" id="saveEventBtn" onclick="saveEvent()">Lưu sự kiện</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- ACTIVITY MODAL -->
+<!-- ============================================================
+     MODAL: ACTIVITY
+     ============================================================ -->
 <div id="activityModal" class="modal-overlay" style="display:none;">
-<div class="modal modal-lg">
-<div class="modal-header">
-<h3 id="activityModalTitle">Them Hoat Dong Ngoai Khoa</h3>
-<button class="icon-btn" onclick="closeActivityModal()">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-</button>
-</div>
-<form id="activityForm" onsubmit="handleActivitySubmit(event)" class="modal-body">
-<input type="hidden" id="activityId">
-<div class="form-row">
-<div class="form-group">
-<label>Ten hoat dong <span class="required">*</span></label>
-<input type="text" id="activityTitle" placeholder="VD: Cuoc thi Hackathon 2026" required>
-</div>
-<div class="form-group">
-<label>To chuc</label>
-<input type="text" id="activityOrganizer" placeholder="VD: VNG Corporation">
-</div>
-</div>
-<div class="form-group">
-<label>Ngay dien ra</label>
-<input type="date" id="activityDate">
-</div>
-<div class="form-group">
-<label>Link nguon (neu co)</label>
-<input type="url" id="activitySource" placeholder="https://...">
-</div>
-<div class="form-group">
-<label>Noi dung chi tiet</label>
-<textarea id="activityDescription" rows="4" placeholder="Mo ta hoat dong, thong tin dang ky, giai thuong..."></textarea>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn-secondary" onclick="closeActivityModal()">Huy</button>
-<button type="submit" class="btn-primary">Them hoat dong</button>
-</div>
-</form>
-</div>
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3 id="activityModalTitle">Gửi hoạt động</h3>
+            <button class="modal-close" onclick="closeModal('activityModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Tên hoạt động <span class="required">*</span></label>
+                <input type="text" id="activityTitle" placeholder="VD: Tham gia giải bóng đá">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Ban/Phòng <span class="required">*</span></label>
+                    <select id="activityOrg"></select>
+                </div>
+                <div class="form-group">
+                    <label>Ngày tổ chức <span class="required">*</span></label>
+                    <input type="date" id="activityDate" required>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Mô tả chi tiết</label>
+                <textarea id="activityDesc" rows="4" placeholder="Mô tả hoạt động..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('activityModal')">Hủy</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary" id="saveActivityBtn" onclick="saveActivity()">Gửi duyệt</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- COMMENT MODAL -->
-<div id="commentModal" class="modal-overlay" style="display:none;">
-<div class="modal">
-<div class="modal-header">
-<h3>Binh luan</h3>
-<button class="icon-btn" onclick="closeCommentModal()">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-</button>
-</div>
-<div class="modal-body">
-<div class="comments-list" id="commentsList"></div>
-<div class="comment-input-wrap">
-<input type="text" id="commentInput" placeholder="Viet binh luan..." onkeypress="if(event.key==='Enter')addComment()">
-<button class="btn-primary" onclick="addComment()">Gui</button>
-</div>
-</div>
-</div>
-</div>
-
-<!-- MEMBER DETAIL MODAL -->
-<div id="memberModal" class="modal-overlay" style="display:none;">
-<div class="modal modal-lg profile-modal">
-<div class="profile-cover" id="memberCover"><div class="profile-cover-overlay"></div></div>
-<div class="profile-header">
-<div class="profile-avatar-wrap">
-<img class="profile-modal-avatar" id="memberModalAvatar" src="" alt="">
-</div>
-<div class="profile-modal-info">
-<h2 id="memberModalName">Ten</h2>
-<p id="memberModalRole">Chuc vu</p>
-<p id="memberModalTeam">Team</p>
-</div>
-</div>
-<div class="profile-body">
-<div class="profile-info-list">
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Ma thanh vien</span>
-<span class="profile-info-value" id="memberCode">-</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Ngay sinh</span>
-<span class="profile-info-value" id="memberBirth">Chua cap nhat</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Dien thoai</span>
-<span class="profile-info-value" id="memberPhone">Chua cap nhat</span>
-</div>
-</div>
-<div class="profile-info-item">
-<div class="profile-info-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
-<div class="profile-info-text">
-<span class="profile-info-label">Email</span>
-<span class="profile-info-value" id="memberEmail">-</span>
-</div>
-</div>
-</div>
-<div class="profile-bio-card">
-<h4>Gioi thieu</h4>
-<p id="memberBio">Chua co gioi thieu.</p>
-</div>
-</div>
-<div class="modal-footer" style="justify-content:center;">
-<button class="btn-secondary" onclick="closeMemberModal()">Dong</button>
-</div>
-</div>
+<!-- ============================================================
+     MODAL: COMMENTS
+     ============================================================ -->
+<div id="commentsModal" class="modal-overlay" style="display:none;">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>Bình luận</h3>
+            <button class="modal-close" onclick="closeModal('commentsModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="comments-list" id="commentsList"></div>
+            <div class="comment-input-wrap">
+                <input type="text" id="commentInput" placeholder="Viết bình luận..." onkeydown="if(event.key==='Enter')postComment()">
+                <button class="btn-primary btn-sm" onclick="postComment()">Gửi</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- TOAST & LOADING -->
-<div id="toastContainer" class="toast-container"></div>
-<div id="loadingOverlay" class="loading-overlay" style="display:none;"><div class="spinner"></div></div>
+<!-- ============================================================
+     MODAL: MEMBER DETAIL
+     ============================================================ -->
+<div id="memberDetailModal" class="modal-overlay" style="display:none;">
+    <div class="modal modal-sm">
+        <div class="modal-header">
+            <h3 id="memberDetailTitle">Chi tiết thành viên</h3>
+    <button class="modal-close" onclick="closeModal('memberDetailModal')">&times;</button>
+        </div>
+        <div class="modal-body" id="memberDetailBody">
+            <!-- Rendered by JS -->
+        </div>
+    </div>
+</div>
 
-<!-- SETTINGS MODAL (Admin only) -->
+<!-- ============================================================
+     MODAL: SETTINGS (Admin)
+     ============================================================ -->
 <div id="settingsModal" class="modal-overlay" style="display:none;">
-<div class="modal modal-sm">
-<div class="modal-header">
-<h3>Cai dat website</h3>
-<button class="modal-close" onclick="closeSettingsModal()">&times;</button>
-</div>
-<div class="modal-body">
-<!-- Logo upload -->
-<div class="settings-section">
-<h4>Logo website</h4>
-<p class="settings-hint">Tai len logo de hien thi o trang dang nhap va thanh ben.</p>
-<div class="logo-upload-wrap">
-<img id="settingsLogoPreview" class="logo-preview" src="" alt="Logo preview">
-<button class="btn-primary btn-sm" onclick="document.getElementById('settingsLogoUpload').click()">Chon anh logo</button>
-<input type="file" id="settingsLogoUpload" accept="image/*" style="display:none;" onchange="handleLogoUpload(event)">
-</div>
-</div>
-<!-- Tagline edit -->
-<div class="settings-section">
-<h4>Khau hieu website</h4>
-<p class="settings-hint">Doi khau hieu hien thi duoi ten HUAYU HUB.</p>
-<input type="text" id="settingsTaglineInput" class="settings-input" placeholder="Nhap khau hieu moi..." maxlength="100">
-<button class="btn-primary btn-sm" style="margin-top:8px;" onclick="saveTagline()">Luu khau hieu</button>
-</div>
-<!-- Login background image -->
-<div class="settings-section">
-<h4>Anh nen trang dang nhap</h4>
-<p class="settings-hint">Doi anh nen phia sau man hinh dang nhap.</p>
-<div class="logo-upload-wrap">
-<img id="settingsBgPreview" class="logo-preview" src="" alt="Background preview">
-<button class="btn-primary btn-sm" onclick="document.getElementById('settingsBgUpload').click()">Chon anh nen</button>
-<input type="file" id="settingsBgUpload" accept="image/*" style="display:none;" onchange="handleBgUpload(event)">
-</div>
-</div>
-</div>
-<div class="modal-footer">
-<button class="btn-secondary" onclick="closeSettingsModal()">Dong</button>
-</div>
-</div>
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3>Cài đặt hệ thống</h3>
+            <button class="modal-close" onclick="closeModal('settingsModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="settings-section">
+                <h4>Logo & Khẩu hiệu</h4>
+                <div class="settings-hint">Tải lên logo và đặt khẩu hiệu hiển thị trên toàn hệ thống</div>
+                <div class="logo-upload-wrap">
+                    <img id="logoPreview" class="logo-preview" src="" alt="Logo" onerror="this.style.display='none'">
+                    <input type="file" id="logoFile" accept="image/*" style="display:none;" onchange="handleLogoUpload(event)">
+                    <button class="btn-outline btn-sm" onclick="document.getElementById('logoFile').click()">Chọn ảnh logo</button>
+                </div>
+                <div class="form-group" style="margin-top:16px;">
+                    <label>Tên hệ thống</label>
+                    <input type="text" id="settingsSiteName" class="settings-input" placeholder="HUAYU HUB">
+                </div>
+                <div class="form-group">
+                    <label>Khẩu hiệu</label>
+                    <input type="text" id="settingsSlogan" class="settings-input" placeholder="He thong quan ly to chuc">
+                </div>
+            </div>
+            <div class="settings-section">
+                <h4>Ảnh nền đăng nhập</h4>
+                <div class="settings-hint">Ảnh hiển thị phía sau màn hình đăng nhập</div>
+                <div class="logo-upload-wrap">
+                    <img id="authBgPreview" class="logo-preview" src="" alt="Auth BG" onerror="this.style.display='none'">
+                    <input type="file" id="authBgFile" accept="image/*" style="display:none;" onchange="handleAuthBgUpload(event)">
+                    <button class="btn-outline btn-sm" onclick="document.getElementById('authBgFile').click()">Chọn ảnh nền</button>
+    </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('settingsModal')">Hủy</button>
+            <div class="modal-footer-right">
+                <button class="btn-primary" onclick="saveSettings()">Lưu cài đặt</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-<!-- SCRIPTS -->
+<!-- ============================================================
+     TOAST CONTAINER & LOADING
+     ============================================================ -->
+<div id="toastContainer" class="toast-container"></div>
+<div id="loadingOverlay" class="loading-overlay" style="display:none;">
+    <div class="spinner"></div>
+</div>
+
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

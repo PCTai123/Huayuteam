@@ -1,749 +1,582 @@
-/**
- * ============================================================
- *  HUAYU HUB - APP.JS
- *  Main Application Logic
- * ============================================================
- */
+/* ============================================================
+   HUAYU HUB - APP.JS  (v3)
+   Login: Họ tên + Mật khẩu | Roles: Admin / Member
+   ============================================================ */
 
-// ============================================================
-// GLOBAL STATE
-// ============================================================
-let supabaseClient = null;
+// ===== GLOBALS =====
+let supabase = null;
 let currentUser = null;
-let allMembers = [];
+let currentPageState = {};
+let selectedRole = 'member'; // tab dang nhap mac dinh
+let calendarCurrentDate = new Date();
+let allProfiles = [];
 let allTasks = [];
 let allPosts = [];
 let allEvents = [];
 let allActivities = [];
-let currentBoardTab = 'posts';
-let currentActivityFilter = 'all';
-let calendarCurrentDate = new Date();
+let siteSettings = {};
 let editingTaskId = null;
 let editingEventId = null;
-let currentCommentPostId = null;
-let currentMemberProfileId = null;
-let realtimeChannels = [];
+let currentPostIdForComments = null;
+let profileModalUserId = null;
 
-// ============================================================
-// INIT
-// ============================================================
-window.addEventListener('DOMContentLoaded', async () => {
+// ===== INIT =====
+document.addEventListener('DOMContentLoaded', async () => {
     try {
-        if (typeof window.supabase === 'undefined') {
-            showToast('Loi: Thu vien Supabase chua tai. Kiem tra ket noi mang.', 'error');
-            return;
+        supabase = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+        await loadSiteSettings();
+        applySiteSettings();
+    } catch (e) {
+        console.error('Supabase init error:', e);
+        showToast('Không thể kết nối Supabase. Kiểm tra config.js', 'error');
+        return;
+    }
+    // Auto-login if session exists
+    const savedSession = sessionStorage.getItem('huayu_session');
+    if (savedSession) {
+        try {
+            const session = JSON.parse(savedSession);
+            currentUser = session.user;
+            await initApp();
+        } catch (e) {
+            sessionStorage.removeItem('huayu_session');
         }
-
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-        // Load site settings (logo, tagline)
-        loadSiteSettings();
-
-        // Check for existing session
-        const { data: { session } } = await supabaseClient.auth.getSession();
-        if (session) {
-            await loadCurrentUser(session.user.id);
-            if (currentUser) {
-                showApp();
-            } else {
-                showAuth();
-            }
-        } else {
-            showAuth();
-        }
-
-        // Listen for auth state changes
-        supabaseClient.auth.onAuthStateChange(async (event, session) => {
-            if (event === 'SIGNED_OUT') {
-                handleLogoutCleanup();
-            }
-        });
-
-        // Enter key on login inputs
-        const loginInputs = ['loginName', 'loginCode', 'loginPassword'];
-        loginInputs.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) {
-                el.addEventListener('keypress', (e) => {
-                    if (e.key === 'Enter') document.getElementById('loginForm').requestSubmit();
-                });
-            }
-        });
-
-    } catch (err) {
-        console.error('Init error:', err);
-        showToast('Khoi tao ung dung that bai: ' + err.message, 'error');
     }
 });
 
-// ============================================================
-// AUTH - LOGIN BY NAME + PASSWORD
-// ============================================================
+// ===== CONFIG HELPERS =====
+function getOrgList() {
+    return CONFIG.ORGANIZATIONS || [
+        { id: 'ban_hoat_dong', name: 'Ban Hoạt động', color: '#B91C1C' },
+        { id: 'ban_truyen_thong', name: 'Ban Truyền thông', color: '#D97706' },
+        { id: 'ban_doanh_nghiep', name: 'Ban Doanh nghiệp', color: '#059669' },
+        { id: 'ban_ky_thuat', name: 'Ban Kỹ thuật', color: '#7C3AED' }
+    ];
+}
+
+function getRoleList() {
+    return CONFIG.ROLES || [
+        { id: 'thanh_vien', name: 'Thành viên' },
+        { id: 'truong_ban', name: 'Trưởng ban' },
+        { id: 'pho_ban', name: 'Phó ban' },
+        { id: 'thanh_vien_ban_dieu_hanh', name: 'Thành viên BĐH' }
+    ];
+}
+
+function getOrgName(orgId) {
+    const org = getOrgList().find(o => o.id === orgId);
+    return org ? org.name : orgId;
+}
+
+function getOrgColor(orgId) {
+    const org = getOrgList().find(o => o.id === orgId);
+    return org ? org.color : '#B91C1C';
+}
+
+function getRoleName(roleId) {
+    const role = getRoleList().find(r => r.id === roleId);
+    return role ? role.name : roleId;
+}
+
+function getStatusLabel(status) {
+    const map = { todo: 'Cần làm', in_progress: 'Đang làm', review: 'Chờ duyệt', done: 'Hoàn thành' };
+    return map[status] || status;
+}
+
+function getPriorityLabel(priority) {
+    const map = { low: 'Thấp', medium: 'Trung bình', high: 'Cao', urgent: 'Khẩn cấp' };
+    return map[priority] || priority;
+}
+
+function getPriorityColor(priority) {
+    const map = { low: '#059669', medium: '#D97706', high: '#DC2626', urgent: '#7F1D1D' };
+    return map[priority] || '#D97706';
+}
+
+function getActivityStatusLabel(status) {
+    const map = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối' };
+    return map[status] || status;
+}
+
+function getActivityStatusColor(status) {
+    const map = { pending: '#D97706', approved: '#059669', rejected: '#B91C1C' };
+    return map[status] || '#D97706';
+}
+
+// ===== AUTH =====
+function switchLoginTab(role) {
+    selectedRole = role;
+    document.querySelectorAll('.login-tab').forEach(tab => {
+        tab.classList.toggle('active', tab.dataset.role === role);
+    });
+    const hint = document.getElementById('loginHint');
+    if (role === 'admin') {
+        hint.textContent = 'Đăng nhập quản trị viên — có quyền quản lý thành viên và hệ thống';
+    } else {
+        hint.textContent = 'Đăng nhập bằng tên và mật khẩu do quản trị viên cấp';
+    }
+}
+
 async function handleLogin(event) {
     event.preventDefault();
-    const nameInput = document.getElementById('loginName').value.trim();
-    const passwordInput = document.getElementById('loginPassword').value;
+    const name = document.getElementById('loginName').value.trim();
+    const password = document.getElementById('loginPassword').value;
     const errorEl = document.getElementById('loginError');
     const btn = document.getElementById('loginBtn');
 
-    errorEl.textContent = '';
+    errorEl.style.display = 'none';
+    if (!name || !password) {
+        errorEl.textContent = 'Vui lòng nhập đầy đủ họ tên và mật khẩu';
+        errorEl.style.display = 'block';
+        return false;
+    }
+
     btn.disabled = true;
-    btn.textContent = 'Dang xu ly...';
-    showLoading(true);
+    btn.innerHTML = '<div class="spinner" style="width:18px;height:18px;border-width:2px;"></div> Đang đăng nhập...';
 
     try {
-        // Step 1: Look up profile by full_name using RPC (bypasses RLS)
-        const { data: profileData, error: rpcError } = await supabaseClient
-            .rpc('get_profile_by_name', { p_full_name: nameInput });
+        // Step 1: Find profile by full_name
+        const { data: profile, error: rpcError } = await supabase
+            .rpc('get_profile_by_name', { p_full_name: name });
 
         if (rpcError) throw rpcError;
-
-        if (!profileData || profileData.length === 0) {
-            throw new Error('Ten khong ton tai. Vui long kiem tra lai.');
+        if (!profile || (Array.isArray(profile) && profile.length === 0)) {
+            throw new Error('Không tìm thấy tài khoản với tên này');
         }
 
-        const profile = profileData[0];
+        const userProfile = Array.isArray(profile) ? profile[0] : profile;
 
-        // Step 1.5: Verify member_code
-        const codeInput = document.getElementById('loginCode').value.trim().toUpperCase();
-        if ((profile.member_code || '').toUpperCase() !== codeInput) {
-            throw new Error('Ma thanh vien khong dung. Vui long kiem tra lai.');
+        // Step 2: Check password against employee_id
+        if (userProfile.employee_id !== password) {
+            throw new Error('Mật khẩu không đúng. Mật khẩu là mã nhân viên của bạn');
         }
 
-        // Step 2: Sign in with Supabase Auth using email + user password
-        const { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({
-            email: profile.email,
-            password: passwordInput
-        });
-
-        if (authError) {
-            throw new Error('Mat khau khong dung. Vui long kiem tra lai.');
+        // Step 3: Check role match with selected tab
+        if (selectedRole === 'admin' && !userProfile.is_admin) {
+            throw new Error('Tài khoản này không có quyền quản trị. Vui lòng đăng nhập bằng tab Thành viên');
         }
 
-        // Step 3: Load full user data
-        await loadCurrentUser(profile.id);
+        // Step 4: Login success
+        currentUser = userProfile;
+        sessionStorage.setItem('huayu_session', JSON.stringify({ user: userProfile }));
+        await initApp();
+        showToast('Đăng nhập thành công!', 'success');
 
-        if (currentUser) {
-            showToast('Dang nhap thanh cong! Chao mung ' + currentUser.full_name, 'success');
-            showApp();
-        } else {
-            throw new Error('Khong the tai thong tin nguoi dung.');
-        }
     } catch (err) {
-        console.error('Login error:', err);
-        errorEl.textContent = err.message;
+        errorEl.textContent = err.message || 'Đăng nhập thất bại';
+        errorEl.style.display = 'block';
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Dang Nhap';
-        showLoading(false);
+        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> Đăng nhập';
+    }
+    return false;
+}
+
+function handleLogout() {
+    sessionStorage.removeItem('huayu_session');
+    currentUser = null;
+    document.getElementById('appScreen').style.display = 'none';
+    document.getElementById('authScreen').style.display = 'flex';
+    // Reset form
+    document.getElementById('loginName').value = '';
+    document.getElementById('loginPassword').value = '';
+    switchLoginTab('member');
+}
+
+// ===== APP INIT =====
+async function initApp() {
+    document.getElementById('authScreen').style.display = 'none';
+    document.getElementById('appScreen').style.display = 'flex';
+
+    // Show admin features if admin
+    const isAdmin = currentUser.is_admin === true || currentUser.is_admin === 't' || currentUser.is_admin === 1 || currentUser.is_admin === 'true';
+    currentUser.is_admin = !!isAdmin;
+
+    document.getElementById('adminNavSection').style.display = currentUser.is_admin ? 'flex' : 'none';
+    document.getElementById('settingsBtn').style.display = currentUser.is_admin ? 'flex' : 'none';
+
+    // Update sidebar profile
+    updateSidebarProfile();
+
+    // Apply site settings to app
+    applySiteSettings();
+
+    // Load all data
+    await loadAllData();
+
+    // Default view
+    switchView('dashboard');
+
+    // Setup real-time subscriptions
+    setupRealtimeSubscriptions();
+}
+
+function updateSidebarProfile() {
+    document.getElementById('navProfileName').textContent = currentUser.full_name || 'Người dùng';
+    document.getElementById('navProfileRole').textContent = currentUser.is_admin ? 'Quản trị viên' : getRoleName(currentUser.role);
+    const avatar = document.getElementById('navAvatar');
+    if (currentUser.avatar_url) {
+        avatar.src = currentUser.avatar_url;
     }
 }
 
-// ============================================================
-// LOAD CURRENT USER
-// ============================================================
-async function loadCurrentUser(userId) {
+// ===== SITE SETTINGS =====
+async function loadSiteSettings() {
     try {
-        const { data, error } = await supabaseClient
-            .from('profiles')
+        const { data, error } = await supabase
+            .from('site_settings')
             .select('*')
-            .eq('id', userId)
+            .eq('id', 1)
             .single();
-
         if (error) throw error;
-
-        currentUser = data;
-
-        // Check if user is admin (founder role)
-        const isAdmin = currentUser.role === 'founder';
-
-        // Show/hide admin button
-        const adminBtn = document.getElementById('adminCreateBtn');
-        if (adminBtn) {
-            adminBtn.style.display = isAdmin ? 'block' : 'none';
-        }
-
-        return currentUser;
-    } catch (err) {
-        console.error('Load user error:', err);
-        return null;
+        siteSettings = data || {};
+    } catch (e) {
+        console.warn('Could not load site settings:', e);
+        siteSettings = {};
     }
 }
 
-// ============================================================
-// LOGOUT
-// ============================================================
-async function handleLogout() {
-    try {
-        showLoading(true);
-        // Unsubscribe realtime channels
-        realtimeChannels.forEach(ch => {
-            try { supabaseClient.removeChannel(ch); } catch(e) {}
-        });
-        realtimeChannels = [];
+function applySiteSettings() {
+    const siteName = siteSettings.site_name || 'HUAYU HUB';
+    const slogan = siteSettings.slogan || 'He thong quan ly to chuc';
+    const logoUrl = siteSettings.logo_url || '';
+    const authBgUrl = siteSettings.auth_bg_url || '';
 
-        await supabaseClient.auth.signOut();
-        handleLogoutCleanup();
-    } catch (err) {
-        console.error('Logout error:', err);
-        handleLogoutCleanup();
+    // Auth screen
+    document.getElementById('authSiteName').textContent = siteName;
+    document.getElementById('authSiteSlogan').textContent = slogan;
+    document.title = siteName;
+
+    // Sidebar
+    document.getElementById('sidebarBrandName').textContent = siteName;
+    document.getElementById('sidebarBrandTag').textContent = slogan;
+
+    // Logos
+    const authLogo = document.getElementById('authLogoImg');
+    const sidebarLogo = document.getElementById('sidebarLogo');
+    if (logoUrl) {
+        authLogo.src = logoUrl;
+        authLogo.style.display = '';
+        sidebarLogo.src = logoUrl;
+        sidebarLogo.style.display = '';
+    } else {
+        authLogo.style.display = 'none';
+        sidebarLogo.style.display = 'none';
+    }
+
+    // Auth background
+    const authBg = document.getElementById('authBgImage');
+    if (authBgUrl && authBg) {
+        authBg.src = authBgUrl;
+        authBg.style.display = '';
+    } else if (authBg) {
+        authBg.style.display = 'none';
+    }
+}
+
+// ===== DATA LOADING =====
+async function loadAllData() {
+    showLoading(true);
+    try {
+        const [profiles, tasks, posts, events, activities] = await Promise.all([
+            supabase.from('profiles').select('*').order('full_name'),
+            supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+            supabase.from('posts').select('*').order('created_at', { ascending: false }),
+            supabase.from('calendar_events').select('*').order('start_date'),
+            supabase.from('extracurricular_activities').select('*').order('created_at', { ascending: false })
+        ]);
+
+        if (profiles.error) throw profiles.error;
+        if (tasks.error) throw tasks.error;
+        if (posts.error) throw posts.error;
+            if (events.error) throw events.error;
+        if (activities.error) throw activities.error;
+
+        allProfiles = profiles.data || [];
+        allTasks = tasks.data || [];
+        allPosts = posts.data || [];
+        allEvents = events.data || [];
+        allActivities = activities.data || [];
+
+    } catch (e) {
+        console.error('Data load error:', e);
+        showToast('Lỗi tải dữ liệu: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-function handleLogoutCleanup() {
-    currentUser = null;
-    allMembers = [];
-    allTasks = [];
-    allPosts = [];
-    allEvents = [];
-    allActivities = [];
-    document.getElementById('appScreen').style.display = 'none';
-    document.getElementById('authScreen').style.display = 'flex';
-    document.getElementById('loginForm').reset();
-}
-
-// ============================================================
-// SHOW APP / AUTH
-// ============================================================
-function showApp() {
-    document.getElementById('authScreen').style.display = 'none';
-    document.getElementById('appScreen').style.display = 'flex';
-    initApp();
-}
-
-function showAuth() {
-    document.getElementById('authScreen').style.display = 'flex';
-    document.getElementById('appScreen').style.display = 'none';
-}
-
-// ============================================================
-// INIT APP - Load all data and setup UI
-// ============================================================
-async function initApp() {
-    updateSidebarProfile();
-    await Promise.all([
-        loadMembers(),
-        loadTasks(),
-        loadPosts(),
-        loadEvents(),
-        loadActivities()
-    ]);
-    renderDashboard();
-    setupRealtime();
-}
-
-// ============================================================
-// UPDATE SIDEBAR PROFILE
-// ============================================================
-function updateSidebarProfile() {
-    if (!currentUser) return;
-
-    const nameEl = document.getElementById('sidebarName');
-    const roleEl = document.getElementById('sidebarRole');
-    const avatarEl = document.getElementById('sidebarAvatar');
-
-    nameEl.textContent = currentUser.full_name || 'User';
-    roleEl.textContent = getRoleLabel(currentUser.role) + (currentUser.team ? ' - ' + getTeamLabel(currentUser.team) : '');
-
-    if (currentUser.avatar_url) {
-        avatarEl.src = currentUser.avatar_url;
-        avatarEl.onerror = () => { avatarEl.src = generateAvatarDataURL(currentUser.full_name); };
-    } else {
-        avatarEl.src = generateAvatarDataURL(currentUser.full_name);
-    }
-
-    // Also update composer avatar
-    const composerAvatar = document.getElementById('composerAvatar');
-    const composerName = document.getElementById('composerName');
-    if (composerAvatar) {
-        composerAvatar.src = currentUser.avatar_url || generateAvatarDataURL(currentUser.full_name);
-        composerAvatar.onerror = () => { composerAvatar.src = generateAvatarDataURL(currentUser.full_name); };
-    }
-    if (composerName) composerName.textContent = currentUser.full_name;
-}
-
-// ============================================================
-// AVATAR GENERATION (Data URL fallback)
-// ============================================================
-function generateAvatarDataURL(name) {
-    const initials = getInitials(name);
-    const color = getAvatarColor(name);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
-        <rect width="80" height="80" rx="40" fill="${color}"/>
-        <text x="40" y="48" text-anchor="middle" font-size="28" font-weight="700" fill="#fff" font-family="Inter, sans-serif">${escapeHtml(initials)}</text>
-    </svg>`;
-    return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
-}
-
-// ============================================================
-// LOAD MEMBERS
-// ============================================================
-async function loadMembers() {
-    try {
-        const { data, error } = await supabaseClient
-            .from('profiles')
-            .select('*')
-            .order('role', { ascending: true })
-            .order('full_name', { ascending: true });
-
-        if (error) throw error;
-        allMembers = data || [];
-
-        // Populate task assignee dropdown
-        const assigneeSelect = document.getElementById('taskAssignee');
-        if (assigneeSelect) {
-            assigneeSelect.innerHTML = '<option value="">-- Chon thanh vien --</option>';
-            allMembers.forEach(m => {
-                const opt = document.createElement('option');
-                opt.value = m.id;
-                opt.textContent = m.full_name + ' (' + getRoleLabel(m.role) + ')';
-                assigneeSelect.appendChild(opt);
-            });
-        }
-    } catch (err) {
-        console.error('Load members error:', err);
-        showToast('Loi tai danh sach thanh vien', 'error');
-    }
-}
-
-// ============================================================
-// LOAD TASKS
-// ============================================================
-async function loadTasks() {
-    try {
-        const { data, error } = await supabaseClient
-            .from('tasks')
-            .select('*, assignee:profiles!tasks_assignee_id_fkey(id, full_name, avatar_url, role, team), creator:profiles!tasks_created_by_fkey(full_name)')
-            .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        allTasks = data || [];
-    } catch (err) {
-        console.error('Load tasks error:', err);
-        allTasks = [];
-    }
-}
-
-// ============================================================
-// LOAD POSTS
-// ============================================================
-async function loadPosts() {
-    try {
-        const { data, error } = await supabaseClient
-            .from('posts')
-            .select('*, author:profiles!posts_author_id_fkey(id, full_name, avatar_url, role, team)')
-            .order('pinned', { ascending: false })
-            .order('created_at', { ascending: false })
-            .limit(50);
-
-        if (error) throw error;
-        allPosts = data || [];
-    } catch (err) {
-        console.error('Load posts error:', err);
-        allPosts = [];
-    }
-}
-
-// ============================================================
-// LOAD EVENTS
-// ============================================================
-async function loadEvents() {
-    try {
-        const { data, error } = await supabaseClient
-            .from('calendar_events')
-            .select('*')
-            .order('event_date', { ascending: true });
-
-        if (error) throw error;
-        allEvents = data || [];
-    } catch (err) {
-        console.error('Load events error:', err);
-        allEvents = [];
-    }
-}
-
-// ============================================================
-// LOAD ACTIVITIES
-// ============================================================
-async function loadActivities() {
-    try {
-        const { data, error } = await supabaseClient
-            .from('extracurricular_activities')
-            .select('*, reviewer:profiles!extracurricular_activities_reviewed_by_fkey(full_name), creator:profiles!extracurricular_activities_created_by_fkey(full_name)')
-            .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        allActivities = data || [];
-    } catch (err) {
-        console.error('Load activities error:', err);
-        allActivities = [];
-    }
-}
-
-// ============================================================
-// REALTIME
-// ============================================================
-function setupRealtime() {
-    // Clean up existing channels
-    realtimeChannels.forEach(ch => {
-        try { supabaseClient.removeChannel(ch); } catch(e) {}
-    });
-    realtimeChannels = [];
-
+// ===== REALTIME =====
+function setupRealtimeSubscriptions() {
     // Posts
-    const postsChannel = supabaseClient.channel('posts-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => {
-            loadPosts().then(() => {
-                if (currentBoardTab === 'posts') renderPosts();
-                renderDashboard();
-            });
-        })
-        .subscribe();
-    realtimeChannels.push(postsChannel);
+    supabase.channel('posts-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, payload => {
+            loadAllData().then(() => renderCurrentView());
+        }).subscribe();
 
     // Tasks
-    const tasksChannel = supabaseClient.channel('tasks-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
-            loadTasks().then(() => {
-                if (currentBoardTab === 'tasks') renderKanban();
-                renderDashboard();
-            });
-        })
-        .subscribe();
-    realtimeChannels.push(tasksChannel);
+    supabase.channel('tasks-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, payload => {
+            loadAllData().then(() => renderCurrentView());
+        }).subscribe();
 
-    // Events
-    const eventsChannel = supabaseClient.channel('events-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events' }, () => {
-            loadEvents().then(() => {
-                if (document.getElementById('calendarView').style.display !== 'none') renderCalendar();
-                renderDashboard();
-            });
-        })
-        .subscribe();
-    realtimeChannels.push(eventsChannel);
+    // Calendar events
+    supabase.channel('events-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events' }, payload => {
+            loadAllData().then(() => renderCurrentView());
+        }).subscribe();
 
     // Activities
-    const activitiesChannel = supabaseClient.channel('activities-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'extracurricular_activities' }, () => {
-            loadActivities().then(() => {
-                if (document.getElementById('activitiesView').style.display !== 'none') renderActivities();
-                renderDashboard();
-            });
-        })
-        .subscribe();
-    realtimeChannels.push(activitiesChannel);
+    supabase.channel('activities-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'extracurricular_activities' }, payload => {
+            loadAllData().then(() => renderCurrentView());
+        }).subscribe();
 
     // Profiles
-    const profilesChannel = supabaseClient.channel('profiles-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
-            loadMembers().then(() => {
-                if (document.getElementById('orgView').style.display !== 'none') renderOrgTree();
+    supabase.channel('profiles-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, payload => {
+            loadAllData().then(() => {
+                renderCurrentView();
+                updateSidebarProfile();
             });
-        })
-        .subscribe();
-    realtimeChannels.push(profilesChannel);
+        }).subscribe();
 }
 
-// ============================================================
-// VIEW SWITCHING
-// ============================================================
+// ===== VIEW SWITCHING =====
 function switchView(viewName) {
-    document.querySelectorAll('.view-container').forEach(v => v.style.display = 'none');
-    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-
-    const viewMap = {
-        dashboard: { el: 'dashboardView', title: 'Dashboard' },
-        org: { el: 'orgView', title: 'He thong to chuc' },
-        board: { el: 'boardView', title: 'Bang tin & Task' },
-        calendar: { el: 'calendarView', title: 'Lich lam viec' },
-        activities: { el: 'activitiesView', title: 'Hoat dong ngoai khoa' },
+    document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+    });
+    const titles = {
+        dashboard: 'Tổng quan',
+        org: 'Sơ đồ tổ chức',
+        board: 'Bảng tin & Nhiệm vụ',
+        calendar: 'Lịch',
+        activities: 'Hoạt động',
+        admin: 'Quản lý thành viên'
     };
-
-    const config = viewMap[viewName];
-    if (!config) return;
-
-    document.getElementById(config.el).style.display = 'block';
-    document.getElementById('topbarTitle').textContent = config.title;
-
-    document.querySelector(`.nav-item[data-view="${viewName}"]`)?.classList.add('active');
-
-    // Render content
-    switch (viewName) {
-        case 'dashboard': renderDashboard(); break;
-        case 'org': renderOrgTree(); break;
-        case 'board':
-            if (currentBoardTab === 'posts') renderPosts();
-            else renderKanban();
-            break;
-        case 'calendar': renderCalendar(); break;
-        case 'activities': renderActivities(); break;
-    }
-
-    // Close sidebar on mobile
+    document.getElementById('topbarTitle').textContent = titles[viewName] || viewName;
+    currentPageState.view = viewName;
+    renderView(viewName);
+    // Close mobile sidebar
     document.getElementById('sidebar').classList.remove('open');
 }
 
-function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
+function renderCurrentView() {
+    if (currentPageState.view) {
+        renderView(currentPageState.view);
+    }
 }
 
-// ============================================================
-// DASHBOARD RENDER
-// ============================================================
-function renderDashboard() {
-    if (!currentUser) return;
+function renderView(viewName) {
+    const container = document.getElementById('viewContainer');
+    switch (viewName) {
+        case 'dashboard': renderDashboard(container); break;
+        case 'org': renderOrgChart(container); break;
+        case 'board': renderBoard(container); break;
+        case 'calendar': renderCalendar(container); break;
+        case 'activities': renderActivities(container); break;
+        case 'admin': renderAdminPanel(container); break;
+    }
+}
 
-    document.getElementById('dashGreetingName').textContent = currentUser.full_name.split(' ').pop();
-
-    // Stats
-    const pendingTasks = allTasks.filter(t => t.status !== 'done');
-    const doneTasks = allTasks.filter(t => t.status === 'done');
+// ===== DASHBOARD =====
+function renderDashboard(container) {
+    const myTasks = allTasks.filter(t => t.assignee_id === currentUser.id);
+    const pendingTasks = myTasks.filter(t => t.status !== 'done');
+    const upcomingEvents = allEvents.filter(e => new Date(e.start_date) >= new Date());
     const pendingActivities = allActivities.filter(a => a.status === 'pending');
-    const upcomingEvents = allEvents.filter(e => new Date(e.event_date) >= new Date());
 
-    const stats = [
-        { label: 'Task dang lam', value: pendingTasks.length, icon: 'task', color: HUAYU_THEME.gold, bg: HUAYU_THEME.goldBg },
-        { label: 'Task hoan thanh', value: doneTasks.length, icon: 'check', color: HUAYU_THEME.green, bg: HUAYU_THEME.greenBg },
-        { label: 'Hoat dong cho duyet', value: pendingActivities.length, icon: 'activity', color: HUAYU_THEME.primary, bg: HUAYU_THEME.primaryBg },
-        { label: 'Su kien sap toi', value: upcomingEvents.length, icon: 'calendar', color: HUAYU_THEME.greenLight, bg: HUAYU_THEME.greenBg },
-    ];
-
-    const statIcons = {
-        task: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
-        check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
-        activity: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-        calendar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-    };
-
-    const statsHtml = stats.map(s => `
-        <div class="stat-card">
-            <div class="stat-icon" style="background:${s.bg}; color:${s.color};">${statIcons[s.icon]}</div>
-            <div class="stat-label">${s.label}</div>
-            <div class="stat-value">${s.value}</div>
+    container.innerHTML = `
+        <div class="dashboard-header">
+            <h2>Xin chào, ${escapeHtml(currentUser.full_name || '')}! <span class="wave">👋</span></h2>
+            <p class="dash-sub">Đây là tổng quan hoạt động của bạn hôm nay</p>
         </div>
-    `).join('');
-
-    document.getElementById('dashStats').innerHTML = statsHtml;
-
-    // Recent tasks
-    const recentTasks = allTasks.slice(0, 5);
-    document.getElementById('dashTasks').innerHTML = recentTasks.length > 0
-        ? recentTasks.map(t => {
-            const priority = getPriorityInfo(t.priority);
-            const status = getStatusInfo(t.status);
-            return `
-                <div class="dash-item" onclick="switchView('board')">
-                    <div class="dash-item-info">
-                        <div class="dash-item-title">${escapeHtml(t.title)}</div>
-                        <div class="dash-item-meta">${status.label} - ${t.deadline ? formatDate(t.deadline) : 'Khong deadline'}</div>
-                    </div>
-                    <span class="dash-item-badge" style="background:${priority.bg}; color:${priority.color};">${priority.label}</span>
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon" style="background:var(--hu-red-bg);color:var(--hu-red);">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-4"/><rect x="9" y="2" width="6" height="7" rx="2"/></svg>
                 </div>
-            `;
-        }).join('')
-        : '<p style="color:var(--text-muted); font-size:13px; padding:8px;">Chua co task nao.</p>';
-
-    // Recent posts
-    const recentPosts = allPosts.slice(0, 3);
-    document.getElementById('dashPosts').innerHTML = recentPosts.length > 0
-        ? recentPosts.map(p => `
-            <div class="dash-item" onclick="switchView('board')">
-                <img class="dash-item-avatar" src="${p.author?.avatar_url || generateAvatarDataURL(p.author?.full_name)}" onerror="this.src='${generateAvatarDataURL(p.author?.full_name)}'" alt="">
-                <div class="dash-item-info">
-                    <div class="dash-item-title">${escapeHtml(p.content.substring(0, 60))}${p.content.length > 60 ? '...' : ''}</div>
-                    <div class="dash-item-meta">${escapeHtml(p.author?.full_name || '')} - ${timeAgo(p.created_at)}</div>
+                <div class="stat-info">
+                    <div class="stat-label">Nhiệm vụ của tôi</div>
+                    <div class="stat-value">${myTasks.length}</div>
                 </div>
             </div>
-        `).join('')
-        : '<p style="color:var(--text-muted); font-size:13px; padding:8px;">Chua co bai viet nao.</p>';
-
-    // Recent activities
-    const recentActivities = allActivities.slice(0, 3);
-    document.getElementById('dashActivities').innerHTML = recentActivities.length > 0
-        ? recentActivities.map(a => `
-            <div class="dash-item" onclick="switchView('activities')">
-                <div class="dash-item-info">
-                    <div class="dash-item-title">${escapeHtml(a.title)}</div>
-                    <div class="dash-item-meta">${ACTIVITY_STATUS_LABELS[a.status] || ''} - ${timeAgo(a.created_at)}</div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#FEF3C7;color:#D97706;">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 </div>
-                <span class="dash-item-badge" style="background:${a.status === 'approved' ? HUAYU_THEME.greenBg : a.status === 'rejected' ? HUAYU_THEME.primaryBg : HUAYU_THEME.goldBg}; color:${a.status === 'approved' ? HUAYU_THEME.green : a.status === 'rejected' ? HUAYU_THEME.primary : HUAYU_THEME.gold};">${ACTIVITY_STATUS_LABELS[a.status]}</span>
-            </div>
-        `).join('')
-        : '<p style="color:var(--text-muted); font-size:13px; padding:8px;">Chua co hoat dong nao.</p>';
-
-    // Upcoming events
-    const upcoming = allEvents.filter(e => new Date(e.event_date) >= new Date()).slice(0, 5);
-    document.getElementById('dashEvents').innerHTML = upcoming.length > 0
-        ? upcoming.map(e => {
-            const d = new Date(e.event_date);
-            return `
-                <div class="dash-item" onclick="switchView('calendar')">
-                    <div class="event-date" style="width:36px; height:36px;">
-                        <div class="event-date-day" style="font-size:14px;">${d.getDate()}</div>
-                        <div class="event-date-month" style="font-size:9px;">${d.toLocaleDateString('vi-VN', { month: 'short' })}</div>
-                    </div>
-                    <div class="dash-item-info">
-                        <div class="dash-item-title">${escapeHtml(e.title)}</div>
-                        <div class="dash-item-meta">${e.location ? escapeHtml(e.location) : ''} - ${formatDateTime(e.event_date)}</div>
-                    </div>
-                </div>
-            `;
-        }).join('')
-        : '<p style="color:var(--text-muted); font-size:13px; padding:8px;">Chua co su kien sap toi.</p>';
-}
-
-// ============================================================
-// ORG TREE RENDER
-// ============================================================
-function renderOrgTree() {
-    const container = document.getElementById('orgTree');
-    if (!container) return;
-
-    const founders = allMembers.filter(m => m.role === 'founder');
-    const coFounders = allMembers.filter(m => m.role === 'co_founder');
-
-    let html = '';
-
-    // Founders section
-    if (founders.length > 0 || coFounders.length > 0) {
-        html += `
-            <div class="org-section">
-                <div class="org-section-title">
-                    <div class="org-section-dot" style="background:${HUAYU_THEME.primary};"></div>
-                    Ban Lanh Dao
-                </div>
-                <div class="org-members">
-                    ${founders.map(m => renderOrgMemberCard(m)).join('')}
-                    ${coFounders.map(m => renderOrgMemberCard(m)).join('')}
+                <div class="stat-info">
+                    <div class="stat-label">Chờ xử lý</div>
+                    <div class="stat-value">${pendingTasks.length}</div>
                 </div>
             </div>
-        `;
-    }
-
-    // Teams
-    TEAMS.forEach(team => {
-        const teamMembers = allMembers.filter(m => m.team === team.id && m.role !== 'founder' && m.role !== 'co_founder');
-        if (teamMembers.length > 0) {
-            html += `
-                <div class="org-section">
-                    <div class="org-section-title">
-                        <div class="org-section-dot" style="background:${team.color};"></div>
-                        ${team.label}
-                    </div>
-                    <div class="org-members">
-                        ${teamMembers.map(m => renderOrgMemberCard(m)).join('')}
-                    </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#D1FAE5;color:#059669;">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 </div>
-            `;
-        }
-    });
-
-    // No team members
-    const noTeamMembers = allMembers.filter(m => !m.team && m.role === 'member');
-    if (noTeamMembers.length > 0) {
-        html += `
-            <div class="org-section">
-                <div class="org-section-title">
-                    <div class="org-section-dot" style="background:var(--text-muted);"></div>
-                    Thanh vien chua phan team
-                </div>
-                <div class="org-members">
-                    ${noTeamMembers.map(m => renderOrgMemberCard(m)).join('')}
+                <div class="stat-info">
+                    <div class="stat-label">Sự kiện sắp tới</div>
+                    <div class="stat-value">${upcomingEvents.length}</div>
                 </div>
             </div>
-        `;
-    }
-
-    if (!html) {
-        html = '<p style="color:var(--text-muted); text-align:center; padding:40px;">Chua co thanh vien nao trong he thong.</p>';
-    }
-
-    container.innerHTML = html;
-}
-
-function renderOrgMemberCard(m) {
-    const avatar = m.avatar_url
-        ? `<img class="org-member-avatar" src="${escapeHtml(m.avatar_url)}" onerror="this.src='${generateAvatarDataURL(m.full_name)}'" alt="">`
-        : `<img class="org-member-avatar" src="${generateAvatarDataURL(m.full_name)}" alt="">`;
-
-    return `
-        <div class="org-member-card" onclick="openMemberModal('${m.id}')">
-            ${avatar}
-            <div class="org-member-info">
-                <div class="org-member-name">${escapeHtml(m.full_name)}</div>
-                <div class="org-member-role">${getRoleLabel(m.role)}${m.team ? ' - ' + getTeamLabel(m.team) : ''}</div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:var(--hu-red-bg2);color:var(--hu-red-dark);">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+                </div>
+                <div class="stat-info">
+                    <div class="stat-label">Thành viên</div>
+                    <div class="stat-value">${allProfiles.length}</div>
+                </div>
             </div>
-     </div>
+        </div>
+        <div class="dashboard-grid">
+            <div class="dash-section">
+                <div class="dash-section-title">
+                    Nhiệm vụ của tôi
+                    <button class="link-sm" onclick="switchView('board')">Xem tất cả →</button>
+                </div>
+                <div class="dash-list">
+                    ${pendingTasks.length === 0 ? '<p style="color:var(--text-muted);font-size:14px;padding:10px 0;">Không có nhiệm vụ chờ xử lý</p>' :
+                    pendingTasks.slice(0, 5).map(t => `
+                        <div class="dash-item" onclick="openTaskModal('${t.id}')">
+                            <div class="dash-item-info">
+                                <div class="dash-item-title">${escapeHtml(t.title)}</div>
+                                <div class="dash-item-meta">Hạn: ${t.deadline ? formatDate(t.deadline) : 'Không có'}</div>
+                            </div>
+                            <span class="dash-item-badge" style="background:${getPriorityColor(t.priority)}20;color:${getPriorityColor(t.priority)};">${getPriorityLabel(t.priority)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+            <div class="dash-section">
+                <div class="dash-section-title">
+                    Sự kiện sắp tới
+                    <button class="link-sm" onclick="switchView('calendar')">Xem tất cả →</button>
+                </div>
+                <div class="dash-list">
+                    ${upcomingEvents.length === 0 ? '<p style="color:var(--text-muted);font-size:14px;padding:10px 0;">Không có sự kiện sắp tới</p>' :
+                    upcomingEvents.slice(0, 5).map(e => `
+                        <div class="dash-item" onclick="openEventModal('${e.id}')">
+                            <div class="event-date" style="width:36px;height:36px;">
+                                <div class="event-date-day" style="font-size:14px;">${new Date(e.start_date).getDate()}</div>
+                                <div class="event-date-month" style="font-size:9px;">${getMonthShort(new Date(e.start_date).getMonth())}</div>
+                            </div>
+                            <div class="dash-item-info">
+                                <div class="dash-item-title">${escapeHtml(e.title)}</div>
+                                <div class="dash-item-meta">${e.location ? escapeHtml(e.location) + ' • ' : ''}${formatDate(e.start_date)}</div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        </div>
     `;
 }
 
-// ============================================================
-// BOARD - POSTS
-// ============================================================
-function switchBoardTab(tab) {
-    currentBoardTab = tab;
-    document.querySelectorAll('.board-tab').forEach(t => t.classList.remove('active'));
-    document.querySelector(`.board-tab[data-tab="${tab}"]`)?.classList.add('active');
-
-    if (tab === 'posts') {
-        document.getElementById('postsTab').style.display = 'block';
-        document.getElementById('tasksTab').style.display = 'none';
-        renderPosts();
-    } else {
-        document.getElementById('postsTab').style.display = 'none';
-        document.getElementById('tasksTab').style.display = 'block';
-        renderKanban();
-    }
+// ===== ORG CHART =====
+function renderOrgChart(container) {
+    const orgs = getOrgList();
+    container.innerHTML = `
+        <div class="org-header">
+            <h2>Sơ đồ tổ chức</h2>
+            <p>Danh sách thành viên theo ban/phòng</p>
+        </div>
+        <div class="org-tree">
+            ${orgs.map(org => {
+                const members = allProfiles.filter(p => p.organization === org.id);
+                return `
+                    <div class="org-section">
+                        <div class="org-section-title">
+                            <span class="org-section-dot" style="background:${org.color};"></span>
+                            ${escapeHtml(org.name)} (${members.length})
+                        </div>
+                        <div class="org-members">
+                            ${members.length === 0 ? '<p style="color:var(--text-muted);font-size:14px;">Chưa có thành viên</p>' :
+                            members.map(m => `
+                                <div class="org-member-card" onclick="openProfileModal('${m.id}')">
+                                    <img class="org-member-avatar" src="${m.avatar_url || getDefaultAvatar(m.full_name)}" alt="" onerror="this.src='${getDefaultAvatar()}'">
+                                    <div class="org-member-info">
+                                        <div class="org-member-name">${escapeHtml(m.full_name || '')}</div>
+                                        <div class="org-member-role">${getRoleName(m.role)}${m.is_admin ? ' • Quản trị viên' : ''}</div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
 }
 
-function renderPosts() {
-    const container = document.getElementById('postsFeed');
-    if (!container) return;
+// ===== BOARD (Posts + Tasks) =====
+function renderBoard(container) {
+    container.innerHTML = `
+        <div class="board-tabs">
+            <button class="board-tab active" data-board-tab="feed" onclick="switchBoardTab('feed')">Bảng tin</button>
+            <button class="board-tab" data-board-tab="kanban" onclick="switchBoardTab('kanban')">Nhiệm vụ</button>
+        </div>
+        <div id="boardContent"></div>
+    `;
+    renderBoardFeed();
+}
 
+function switchBoardTab(tab) {
+    document.querySelectorAll('.board-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.boardTab === tab);
+    });
+    if (tab === 'feed') renderBoardFeed();
+    else renderKanban();
+}
+
+function renderBoardFeed() {
+    const container = document.getElementById('boardContent');
+    container.innerHTML = `
+        <div class="post-composer">
+            <div class="post-composer-header">
+                <img class="post-composer-avatar" src="${currentUser.avatar_url || getDefaultAvatar(currentUser.full_name)}" alt="">
+                <strong style="font-size:14px;">${escapeHtml(currentUser.full_name || '')}</strong>
+            </div>
+            <textarea id="postContent" placeholder="Chia sẻ điều gì đó với đội nhóm..."></textarea>
+            <div class="post-composer-footer">
+                <select id="postCategory">
+                    <option value="general">Chung</option>
+                    <option value="announcement">Thông báo</option>
+                    <option value="question">Hỏi đáp</option>
+                    <option value="share">Chia sẻ</option>
+                </select>
+                <button class="btn-primary btn-sm" onclick="createPost()">Đăng bài</button>
+            </div>
+        </div>
+        <div class="posts-feed" id="postsFeed">
+            ${renderPostsList()}
+        </div>
+    `;
+}
+
+function renderPostsList() {
     if (allPosts.length === 0) {
-        container.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:40px;">Chua co bai viet nao. Hay dang bai dau tien!</p>';
-        return;
+        return '<p style="text-align:center;color:var(--text-muted);padding:40px;">Chưa có bài đăng nào. Hãy là người đầu tiên đăng bài!</p>';
     }
-
-    const categoryColors = {
-        announcement: { bg: HUAYU_THEME.primaryBg, color: HUAYU_THEME.primary },
-        task: { bg: HUAYU_THEME.goldBg, color: HUAYU_THEME.gold },
-        discussion: { bg: HUAYU_THEME.greenBg, color: HUAYU_THEME.green },
-        general: { bg: '#F5F5F4', color: HUAYU_THEME.textSecondary },
-    };
-
-    const categoryLabels = {
-        announcement: 'Thong bao',
-        task: 'Task',
-        discussion: 'Thao luan',
-        general: 'Chung',
-    };
-
-    container.innerHTML = allPosts.map(p => {
-        const cat = categoryColors[p.category] || categoryColors.general;
-        const avatar = p.author?.avatar_url
-            ? `<img class="post-avatar" src="${escapeHtml(p.author.avatar_url)}" onerror="this.src='${generateAvatarDataURL(p.author?.full_name)}'" alt="" onclick="openMemberModal('${p.author?.id}')">`
-            : `<img class="post-avatar" src="${generateAvatarDataURL(p.author?.full_name)}" alt="" onclick="openMemberModal('${p.author?.id}')">`;
-
+    return allPosts.map(post => {
+        const author = allProfiles.find(p => p.id === post.user_id);
+        const commentCount = 0; // Would need post_comments table query
         return `
             <div class="post-card">
                 <div class="post-header">
-                    ${avatar}
-                    <div>
-                        <div class="post-author" onclick="openMemberModal('${p.author?.id}')" style="cursor:pointer;">${escapeHtml(p.author?.full_name || 'Unknown')}</div>
-                        <div class="post-time">${timeAgo(p.created_at)}</div>
+                    <img class="post-avatar" src="${author?.avatar_url || getDefaultAvatar(author?.full_name)}" alt="" onclick="openProfileModal('${post.user_id}')" onerror="this.src='${getDefaultAvatar()}'">
+                    <div style="flex:1;">
+                        <div class="post-author" onclick="openProfileModal('${post.user_id}')">${escapeHtml(author?.full_name || 'Không xác định')}</div>
+                        <div class="post-time">${formatRelativeTime(post.created_at)}</div>
                     </div>
-                    <span class="post-category" style="background:${cat.bg}; color:${cat.color};">${categoryLabels[p.category] || 'Chung'}</span>
+                    <span class="post-category" style="background:${getPostCategoryColor(post.category)}20;color:${getPostCategoryColor(post.category)};">${getPostCategoryLabel(post.category)}</span>
                 </div>
-                ${p.title ? `<div class="post-title">${escapeHtml(p.title)}</div>` : ''}
-                <div class="post-content">${escapeHtml(p.content)}</div>
+                <div class="post-content">${escapeHtml(post.content)}</div>
                 <div class="post-actions">
-                    <button class="post-action" onclick="openCommentModal('${p.id}')">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                        Binh luan
+                    <button class="post-action" onclick="openCommentsModal('${post.id}')">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        Bình luận
                     </button>
                 </div>
             </div>
@@ -751,1433 +584,1012 @@ function renderPosts() {
     }).join('');
 }
 
-// ============================================================
-// CREATE POST
-// ============================================================
+function getPostCategoryColor(cat) {
+    const map = { general: '#A8A29E', announcement: '#B91C1C', question: '#D97706', share: '#059669' };
+    return map[cat] || '#A8A29E';
+}
+
+function getPostCategoryLabel(cat) {
+    const map = { general: 'Chung', announcement: 'Thông báo', question: 'Hỏi đáp', share: 'Chia sẻ' };
+    return map[cat] || 'Chung';
+}
+
 async function createPost() {
     const content = document.getElementById('postContent').value.trim();
     const category = document.getElementById('postCategory').value;
+    if (!content) { showToast('Vui lòng nhập nội dung', 'error'); return; }
 
-    if (!content) {
-        showToast('Vui long nhap noi dung bai viet.', 'error');
-        return;
-    }
-
-    showLoading(true);
     try {
-        const { error } = await supabaseClient
-            .from('posts')
-            .insert({
-                author_id: currentUser.id,
-                content: content,
-                category: category,
-            });
-
+        showLoading(true);
+        const { error } = await supabase.from('posts').insert({
+            user_id: currentUser.id,
+            content: content,
+            category: category
+        });
         if (error) throw error;
-
         document.getElementById('postContent').value = '';
-        showToast('Dang bai thanh cong!', 'success');
-        await loadPosts();
-        renderPosts();
-    } catch (err) {
-        console.error('Create post error:', err);
-        showToast('Loi dang bai: ' + err.message, 'error');
+        showToast('Đăng bài thành công!', 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-// ============================================================
-// COMMENTS
-// ============================================================
-let currentComments = [];
-
-async function openCommentModal(postId) {
-    currentCommentPostId = postId;
-    document.getElementById('commentModal').style.display = 'flex';
-    document.getElementById('commentInput').value = '';
-    await loadComments(postId);
-}
-
-function closeCommentModal() {
-    document.getElementById('commentModal').style.display = 'none';
-    currentCommentPostId = null;
-    currentComments = [];
-}
-
-async function loadComments(postId) {
-    const listEl = document.getElementById('commentsList');
-    listEl.innerHTML = '<p style="text-align:center; color:var(--text-muted);">Dang tai...</p>';
-
-    try {
-        const { data, error } = await supabaseClient
-            .from('post_comments')
-            .select('*, author:profiles!post_comments_author_id_fkey(id, full_name, avatar_url)')
-            .eq('post_id', postId)
-            .order('created_at', { ascending: true });
-
-        if (error) throw error;
-        currentComments = data || [];
-
-        if (currentComments.length === 0) {
-            listEl.innerHTML = '<p style="text-align:center; color:var(--text-muted);">Chua co binh luan.</p>';
-            return;
-        }
-
-        listEl.innerHTML = currentComments.map(c => {
-            const avatar = c.author?.avatar_url
-                ? `<img class="comment-avatar" src="${escapeHtml(c.author.avatar_url)}" onerror="this.src='${generateAvatarDataURL(c.author?.full_name)}'" alt="">`
-                : `<img class="comment-avatar" src="${generateAvatarDataURL(c.author?.full_name)}" alt="">`;
-            return `
-                <div class="comment-item">
-                    ${avatar}
-                    <div class="comment-body">
-                        <div class="comment-author">${escapeHtml(c.author?.full_name || 'Unknown')}</div>
-                        <div class="comment-text">${escapeHtml(c.content)}</div>
-                        <div class="comment-time">${timeAgo(c.created_at)}</div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-    } catch (err) {
-        console.error('Load comments error:', err);
-        listEl.innerHTML = '<p style="color:var(--hu-red);">Loi tai binh luan.</p>';
-    }
-}
-
-async function addComment() {
-    const input = document.getElementById('commentInput');
-    const content = input.value.trim();
-
-    if (!content || !currentCommentPostId) return;
-
-    showLoading(true);
-    try {
-        const { error } = await supabaseClient
-            .from('post_comments')
-            .insert({
-                post_id: currentCommentPostId,
-                author_id: currentUser.id,
-                content: content,
-            });
-
-        if (error) throw error;
-
-        input.value = '';
-        await loadComments(currentCommentPostId);
-    } catch (err) {
-        console.error('Add comment error:', err);
-        showToast('Loi them binh luan: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============================================================
-// KANBAN BOARD
-// ============================================================
+// ===== KANBAN =====
 function renderKanban() {
-    const container = document.getElementById('kanbanBoard');
-    if (!container) return;
+    const container = document.getElementById('boardContent');
+    const statuses = [
+        { id: 'todo', name: 'Cần làm', color: '#A8A29E' },
+        { id: 'in_progress', name: 'Đang làm', color: '#D97706' },
+        { id: 'review', name: 'Chờ duyệt', color: '#7C3AED' },
+        { id: 'done', name: 'Hoàn thành', color: '#059669' }
+    ];
 
-    container.innerHTML = TASK_STATUSES.map(status => {
-        const tasks = allTasks.filter(t => t.status === status.id);
-        return `
-            <div class="kanban-column" data-status="${status.id}">
-                <div class="kanban-column-header">
-                    <div class="kanban-column-title">
-                        <div class="kanban-column-dot" style="background:${status.color};"></div>
-                        ${status.label}
+    container.innerHTML = `
+        <div class="kanban-actions">
+            <button class="btn-primary btn-sm" onclick="openTaskModal()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Tạo nhiệm vụ
+            </button>
+        </div>
+        <div class="kanban-board">
+            ${statuses.map(s => {
+                const tasks = allTasks.filter(t => t.status === s.id);
+                return `
+                    <div class="kanban-column">
+                        <div class="kanban-column-header">
+                            <div class="kanban-column-title">
+                                <span class="kanban-column-dot" style="background:${s.color};"></span>
+                                ${s.name}
+                            </div>
+                            <span class="kanban-column-count">${tasks.length}</span>
+                        </div>
+                        <div class="kanban-column-body" data-status="${s.id}" ondragover="onDragOver(event)" ondrop="onDrop(event, '${s.id}')" ondragleave="onDragLeave(event)">
+                            ${tasks.map(t => renderTaskCard(t)).join('')}
+                        </div>
                     </div>
-                    <span class="kanban-column-count">${tasks.length}</span>
-                </div>
-                <div class="kanban-column-body" data-status="${status.id}"
-                     ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event, '${status.id}')">
-                    ${tasks.map(t => renderTaskCard(t)).join('')}
-                    <button class="add-task-btn" onclick="openTaskModal(null, '${status.id}')">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                        Them task
-                    </button>
-                </div>
-            </div>
-        `;
-    }).join('');
+                `;
+            }).join('')}
+        </div>
+    `;
 }
 
 function renderTaskCard(t) {
-    const priority = getPriorityInfo(t.priority);
-    const assigneeAvatar = t.assignee?.avatar_url
-        ? `<img class="task-card-assignee" src="${escapeHtml(t.assignee.avatar_url)}" onerror="this.src='${generateAvatarDataURL(t.assignee?.full_name)}'" alt="">`
-        : t.assignee
-            ? `<img class="task-card-assignee" src="${generateAvatarDataURL(t.assignee.full_name)}" alt="">`
-            : `<div class="task-card-assignee unassigned">?</div>`;
-
-    let deadlineClass = '';
-    let deadlineText = '';
-    if (t.deadline) {
-        const diff = Math.ceil((new Date(t.deadline) - new Date()) / (1000 * 60 * 60 * 24));
-        deadlineText = formatDate(t.deadline);
-        if (diff < 0) deadlineClass = 'overdue';
-        else if (diff <= 3) deadlineClass = 'soon';
-    }
-
+    const assignee = allProfiles.find(p => p.id === t.assignee_id);
+    const isOverdue = t.deadline && new Date(t.deadline) < new Date() && t.status !== 'done';
+    const isSoon = t.deadline && !isOverdue && (new Date(t.deadline) - new Date()) / (1000 * 60 * 60 * 24) <= 3 && t.status !== 'done';
     return `
-        <div class="task-card" draggable="true" onclick="openTaskModal('${t.id}')"
-             ondragstart="handleDragStart(event, '${t.id}')">
-            <span class="task-card-priority" style="background:${priority.bg}; color:${priority.color};">${priority.label}</span>
+        <div class="task-card" draggable="true" ondragstart="onDragStart(event, '${t.id}')" ondragend="onDragEnd(event)" onclick="openTaskModal('${t.id}')">
+            <span class="task-card-priority" style="background:${getPriorityColor(t.priority)}20;color:${getPriorityColor(t.priority)};">${getPriorityLabel(t.priority)}</span>
             <div class="task-card-title">${escapeHtml(t.title)}</div>
             ${t.description ? `<div class="task-card-desc">${escapeHtml(t.description)}</div>` : ''}
             <div class="task-card-footer">
-                <span class="task-card-deadline ${deadlineClass}">${deadlineText || 'Khong deadline'}</span>
-                ${assigneeAvatar}
+                <span class="task-card-deadline ${isOverdue ? 'overdue' : ''} ${isSoon ? 'soon' : ''}">
+                    ${t.deadline ? formatDate(t.deadline) : ''}
+                </span>
+                ${assignee ? `<img class="task-card-assignee" src="${assignee.avatar_url || getDefaultAvatar(assignee.full_name)}" alt="" title="${escapeHtml(assignee.full_name)}" onerror="this.src='${getDefaultAvatar()}'">` :
+                `<div class="task-card-assignee unassigned">?</div>`}
             </div>
         </div>
     `;
 }
 
-// ============================================================
-// TASK DRAG & DROP
-// ============================================================
-function handleDragStart(event, taskId) {
+function onDragStart(event, taskId) {
     event.dataTransfer.setData('text/plain', taskId);
     event.target.classList.add('dragging');
 }
 
-function handleDragOver(event) {
+function onDragEnd(event) {
+    event.target.classList.remove('dragging');
+}
+
+function onDragOver(event) {
     event.preventDefault();
     event.currentTarget.classList.add('drag-over');
 }
 
-function handleDragLeave(event) {
+function onDragLeave(event) {
     event.currentTarget.classList.remove('drag-over');
 }
 
-async function handleDrop(event, newStatus) {
+async function onDrop(event, newStatus) {
     event.preventDefault();
     event.currentTarget.classList.remove('drag-over');
-
     const taskId = event.dataTransfer.getData('text/plain');
-    const task = allTasks.find(t => t.id === taskId);
-    if (!task || task.status === newStatus) return;
-
+    if (!taskId) return;
     try {
-        const { error } = await supabaseClient
-            .from('tasks')
-            .update({ status: newStatus })
-            .eq('id', taskId);
-
+        const { error } = await supabase.from('tasks').update({ status: newStatus }).eq('id', taskId);
         if (error) throw error;
-
-        task.status = newStatus;
-        renderKanban();
-        showToast('Da chuyen task sang "' + getStatusInfo(newStatus).label + '"', 'success');
-    } catch (err) {
-        console.error('Drag drop error:', err);
-        showToast('Loi cap nhat task: ' + err.message, 'error');
+        showToast('Đã chuyển trạng thái', 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     }
 }
 
-// ============================================================
-// TASK MODAL
-// ============================================================
-function openTaskModal(taskId = null, defaultStatus = null) {
+// ===== TASK MODAL =====
+function openTaskModal(taskId) {
+    editingTaskId = taskId || null;
     const modal = document.getElementById('taskModal');
-    const title = document.getElementById('taskModalTitle');
-    const deleteBtn = document.getElementById('deleteTaskBtn');
+    const titleEl = document.getElementById('taskModalTitle');
 
-    document.getElementById('taskForm').reset();
-    document.getElementById('taskId').value = '';
+    // Populate assignee dropdown
+    const assigneeSelect = document.getElementById('taskAssignee');
+    assigneeSelect.innerHTML = '<option value="">— Chọn người —</option>' +
+        allProfiles.map(p => `<option value="${p.id}">${escapeHtml(p.full_name)}</option>`).join('');
 
     if (taskId) {
         const task = allTasks.find(t => t.id === taskId);
         if (!task) return;
-
-        editingTaskId = taskId;
-        title.textContent = 'Chinh Sua Task';
-        deleteBtn.style.display = 'block';
-
-        document.getElementById('taskId').value = task.id;
+        titleEl.textContent = 'Sửa nhiệm vụ';
         document.getElementById('taskTitle').value = task.title || '';
-        document.getElementById('taskStatus').value = task.status || 'todo';
-        document.getElementById('taskPriority').value = task.priority || 'medium';
+        document.getElementById('taskDesc').value = task.description || '';
         document.getElementById('taskAssignee').value = task.assignee_id || '';
-        document.getElementById('taskTeam').value = task.team || '';
-        if (task.deadline) {
-            const d = new Date(task.deadline);
-            document.getElementById('taskDeadline').value = d.toISOString().split('T')[0];
-        }
-        document.getElementById('taskDescription').value = task.description || '';
+        document.getElementById('taskPriority').value = task.priority || 'medium';
+        document.getElementById('taskDeadline').value = task.deadline || '';
+        document.getElementById('taskStatus').value = task.status || 'todo';
     } else {
-        editingTaskId = null;
-        title.textContent = 'Tao Task Moi';
-        deleteBtn.style.display = 'none';
-        if (defaultStatus) {
-            document.getElementById('taskStatus').value = defaultStatus;
-        }
+        titleEl.textContent = 'Tạo nhiệm vụ';
+        document.getElementById('taskTitle').value = '';
+        document.getElementById('taskDesc').value = '';
+        document.getElementById('taskAssignee').value = currentUser.id;
+        document.getElementById('taskPriority').value = 'medium';
+        document.getElementById('taskDeadline').value = '';
+        document.getElementById('taskStatus').value = 'todo';
     }
-
     modal.style.display = 'flex';
 }
 
-function closeTaskModal() {
-    document.getElementById('taskModal').style.display = 'none';
-    editingTaskId = null;
-}
-
-async function handleTaskSubmit(event) {
-    event.preventDefault();
-
+async function saveTask() {
     const title = document.getElementById('taskTitle').value.trim();
-    if (!title) {
-        showToast('Vui long nhap tieu de task.', 'error');
-        return;
-    }
+    if (!title) { showToast('Vui lòng nhập tiêu đề', 'error'); return; }
 
-    const taskData = {
-        title: title,
-        status: document.getElementById('taskStatus').value,
-        priority: document.getElementById('taskPriority').value,
+    const payload = {
+        title,
+        description: document.getElementById('taskDesc').value.trim(),
         assignee_id: document.getElementById('taskAssignee').value || null,
-        team: document.getElementById('taskTeam').value || null,
+        priority: document.getElementById('taskPriority').value,
         deadline: document.getElementById('taskDeadline').value || null,
-        description: document.getElementById('taskDescription').value.trim() || null,
+        status: document.getElementById('taskStatus').value
     };
 
-    showLoading(true);
     try {
+        showLoading(true);
         if (editingTaskId) {
-            const { error } = await supabaseClient.from('tasks').update(taskData).eq('id', editingTaskId);
+            const { error } = await supabase.from('tasks').update(payload).eq('id', editingTaskId);
             if (error) throw error;
-            showToast('Da cap nhat task!', 'success');
+            showToast('Đã cập nhật nhiệm vụ', 'success');
         } else {
-            taskData.created_by = currentUser.id;
-            const { error } = await supabaseClient.from('tasks').insert(taskData);
+            const { error } = await supabase.from('tasks').insert(payload);
             if (error) throw error;
-            showToast('Da tao task moi!', 'success');
+            showToast('Đã tạo nhiệm vụ', 'success');
         }
-
-        closeTaskModal();
-        await loadTasks();
-        renderKanban();
-    } catch (err) {
-        console.error('Task submit error:', err);
-        showToast('Loi luu task: ' + err.message, 'error');
+        closeModal('taskModal');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-async function handleDeleteTask() {
-    if (!editingTaskId) return;
-    if (!confirm('Ban co chac chan muon xoa task nay?')) return;
-
-    showLoading(true);
-    try {
-        const { error } = await supabaseClient.from('tasks').delete().eq('id', editingTaskId);
-        if (error) throw error;
-
-        showToast('Da xoa task!', 'success');
-        closeTaskModal();
-        await loadTasks();
-        renderKanban();
-    } catch (err) {
-        console.error('Delete task error:', err);
-        showToast('Loi xoa task: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============================================================
-// CALENDAR
-// ============================================================
-function renderCalendar() {
-    const wrapper = document.getElementById('calendarWrapper');
-    if (!wrapper) return;
-
+// ===== CALENDAR =====
+function renderCalendar(container) {
     const year = calendarCurrentDate.getFullYear();
     const month = calendarCurrentDate.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
     const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const monthNames = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
 
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const startWeekday = (firstDay.getDay() + 6) % 7; // Monday = 0
-    const daysInMonth = lastDay.getDate();
-
-    const monthNames = ['Thang 1', 'Thang 2', 'Thang 3', 'Thang 4', 'Thang 5', 'Thang 6', 'Thang 7', 'Thang 8', 'Thang 9', 'Thang 10', 'Thang 11', 'Thang 12'];
-    const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-
-    let html = `
-        <div class="calendar-nav">
-            <button onclick="changeMonth(-1)">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <div class="calendar-month-title">${monthNames[month]} ${year}</div>
-            <button onclick="changeMonth(1)">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-            <button class="btn-secondary" style="margin-left:auto; font-size:12px; padding:4px 12px;" onclick="goToToday()">Hom nay</button>
-        </div>
-        <div class="calendar-grid">
-    `;
-
-    dayNames.forEach(d => {
-        html += `<div class="calendar-day-header">${d}</div>`;
-    });
-
+    let daysHtml = '';
     // Empty cells before first day
-    for (let i = 0; i < startWeekday; i++) {
-        html += '<div class="calendar-day" style="background:var(--bg);"></div>';
+    for (let i = 0; i < firstDay; i++) {
+        daysHtml += '<div></div>';
     }
-
-    // Days
     for (let d = 1; d <= daysInMonth; d++) {
-        const date = new Date(year, month, d);
-        date.setHours(0, 0, 0, 0);
-        const isToday = date.getTime() === today.getTime();
+        const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const dayEvents = allEvents.filter(e => {
-            const eDate = new Date(e.event_date);
-            return eDate.getDate() === d && eDate.getMonth() === month && eDate.getFullYear() === year;
+            const eStart = e.start_date ? e.start_date.substring(0, 10) : '';
+            const eEnd = e.end_date ? e.end_date.substring(0, 10) : eStart;
+            return dateStr >= eStart && dateStr <= eEnd;
         });
-
-        let eventsHtml = dayEvents.slice(0, 2).map(e => {
-            const color = e.remind_email ? HUAYU_THEME.gold : HUAYU_THEME.primary;
-            return `<div class="calendar-event-label" style="background:${color}1A; color:${color}; border-left:2px solid ${color};" onclick="openEventModal('${e.id}')">${escapeHtml(e.title)}</div>`;
-        }).join('');
-
-        if (dayEvents.length > 2) {
-            eventsHtml += `<div class="calendar-event-label" style="color:var(--text-muted);">+${dayEvents.length - 2} su kien</div>`;
-        }
-
-        html += `
-            <div class="calendar-day ${isToday ? 'today' : ''}" onclick="openEventModal(null, '${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}')">
+        const isToday = d === today.getDate() && month === today.getMonth() && year === today.getFullYear();
+        daysHtml += `
+            <div class="calendar-day ${isToday ? 'today' : ''}" onclick="openEventModal(null, '${dateStr}')">
                 <div class="calendar-day-number">${d}</div>
-                ${eventsHtml}
+                ${dayEvents.slice(0, 2).map(e => `
+                    <div class="calendar-event-label" style="background:${getOrgColor(e.org_id || 'general')}20;color:${getOrgColor(e.org_id || 'general')};" onclick="event.stopPropagation();openEventModal('${e.id}')">
+                        ${escapeHtml(e.title)}
+                    </div>
+                `).join('')}
+                ${dayEvents.length > 2 ? `<div style="font-size:10px;color:var(--text-muted);">+${dayEvents.length - 2} nữa</div>` : ''}
             </div>
         `;
     }
 
-    html += '</div>';
-
-    // Events list below
-    const upcomingEvents = allEvents.filter(e => new Date(e.event_date) >= new Date()).slice(0, 10);
-    if (upcomingEvents.length > 0) {
-        html += '<div class="events-list"><h3 class="dash-section-title" style="margin-top:20px;">Su kien sap toi</h3>';
-        upcomingEvents.forEach(e => {
-            const d = new Date(e.event_date);
-            const monthAbbr = d.toLocaleDateString('vi-VN', { month: 'short' });
-            html += `
+    container.innerHTML = `
+        <div class="calendar-header">
+            <h2>Lịch</h2>
+            <button class="btn-primary btn-sm" onclick="openEventModal()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Tạo sự kiện
+            </button>
+        </div>
+        <div class="calendar-wrapper">
+            <div class="calendar-nav">
+                <button onclick="changeMonth(-1)">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <div class="calendar-month-title">${monthNames[month]} ${year}</div>
+                <button onclick="changeMonth(1)">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+            </div>
+            <div class="calendar-grid">
+                ${['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'].map(d => `<div class="calendar-day-header">${d}</div>`).join('')}
+                ${daysHtml}
+            </div>
+        </div>
+        <div class="events-list">
+            <h3 style="font-size:16px;font-weight:700;margin-bottom:12px;">Sự kiện sắp tới</h3>
+            ${allEvents.filter(e => new Date(e.start_date) >= new Date()).slice(0, 10).map(e => `
                 <div class="event-item" onclick="openEventModal('${e.id}')">
                     <div class="event-date">
-                        <div class="event-date-day">${d.getDate()}</div>
-                        <div class="event-date-month">${monthAbbr}</div>
+                        <div class="event-date-day">${new Date(e.start_date).getDate()}</div>
+                        <div class="event-date-month">${getMonthShort(new Date(e.start_date).getMonth())}</div>
                     </div>
                     <div class="event-info">
                         <div class="event-title">${escapeHtml(e.title)}</div>
-                        <div class="event-meta">${formatDateTime(e.event_date)}${e.location ? ' - ' + escapeHtml(e.location) : ''}</div>
-                        ${e.remind_email ? '<div class="event-remind">Co nhac nho email</div>' : ''}
+                        <div class="event-meta">${e.location ? escapeHtml(e.location) + ' • ' : ''}${formatDate(e.start_date)}${e.end_date ? ' → ' + formatDate(e.end_date) : ''}</div>
+                        ${e.remind_days && e.remind_days > 0 ? `<div class="event-remind">Nhắc trước ${e.remind_days} ngày</div>` : ''}
                     </div>
                 </div>
-            `;
-        });
-        html += '</div>';
-    }
-
-    wrapper.innerHTML = html;
+            `).join('') || '<p style="color:var(--text-muted);">Không có sự kiện sắp tới</p>'}
+        </div>
+    `;
 }
 
 function changeMonth(delta) {
     calendarCurrentDate.setMonth(calendarCurrentDate.getMonth() + delta);
-    renderCalendar();
+    renderCalendar(document.getElementById('viewContainer'));
 }
 
-function goToToday() {
-    calendarCurrentDate = new Date();
-    renderCalendar();
-}
-
-// ============================================================
-// EVENT MODAL
-// ============================================================
-function openEventModal(eventId = null, defaultDate = null) {
+function openEventModal(eventId, presetDate) {
+    editingEventId = eventId || null;
     const modal = document.getElementById('eventModal');
-    const title = document.getElementById('eventModalTitle');
-    const deleteBtn = document.getElementById('deleteEventBtn');
-
-    document.getElementById('eventForm').reset();
-    document.getElementById('eventId').value = '';
+    const titleEl = document.getElementById('eventModalTitle');
 
     if (eventId) {
         const event = allEvents.find(e => e.id === eventId);
         if (!event) return;
-
-        editingEventId = eventId;
-        title.textContent = 'Chinh Sua Su Kien';
-        deleteBtn.style.display = 'block';
-
-        document.getElementById('eventId').value = event.id;
+        titleEl.textContent = 'Sửa sự kiện';
         document.getElementById('eventTitle').value = event.title || '';
-        if (event.event_date) {
-            const d = new Date(event.event_date);
-            const localDT = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            document.getElementById('eventDate').value = localDT;
-        }
-        if (event.end_date) {
-            const d = new Date(event.end_date);
-            const localDT = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            document.getElementById('eventEndDate').value = localDT;
-        }
+        document.getElementById('eventStart').value = event.start_date ? event.start_date.substring(0, 10) : '';
+        document.getElementById('eventEnd').value = event.end_date ? event.end_date.substring(0, 10) : '';
         document.getElementById('eventLocation').value = event.location || '';
-        document.getElementById('eventDescription').value = event.description || '';
-        document.getElementById('eventRemind').checked = event.remind_email || false;
+        document.getElementById('eventDesc').value = event.description || '';
+        document.getElementById('eventRemindDays').value = event.remind_days || 0;
     } else {
-        editingEventId = null;
-        title.textContent = 'Them Su Kien';
-        deleteBtn.style.display = 'none';
-        if (defaultDate) {
-            document.getElementById('eventDate').value = defaultDate + 'T09:00';
-        }
+        titleEl.textContent = 'Tạo sự kiện';
+        document.getElementById('eventTitle').value = '';
+        document.getElementById('eventStart').value = presetDate || '';
+        document.getElementById('eventEnd').value = '';
+        document.getElementById('eventLocation').value = '';
+        document.getElementById('eventDesc').value = '';
+        document.getElementById('eventRemindDays').value = 3;
     }
-
     modal.style.display = 'flex';
 }
 
-function closeEventModal() {
-    document.getElementById('eventModal').style.display = 'none';
-    editingEventId = null;
-}
-
-async function handleEventSubmit(event) {
-    event.preventDefault();
-
+async function saveEvent() {
     const title = document.getElementById('eventTitle').value.trim();
-    if (!title) {
-        showToast('Vui long nhap ten su kien.', 'error');
-        return;
-    }
+    const startDate = document.getElementById('eventStart').value;
+    if (!title || !startDate) { showToast('Vui lòng nhập tên và ngày bắt đầu', 'error'); return; }
 
-    const eventData = {
-        title: title,
-        event_date: document.getElementById('eventDate').value || null,
-        end_date: document.getElementById('eventEndDate').value || null,
-        location: document.getElementById('eventLocation').value.trim() || null,
-        description: document.getElementById('eventDescription').value.trim() || null,
-        remind_email: document.getElementById('eventRemind').checked,
+    const payload = {
+        title,
+        start_date: startDate,
+        end_date: document.getElementById('eventEnd').value || null,
+        location: document.getElementById('eventLocation').value.trim(),
+        description: document.getElementById('eventDesc').value.trim(),
+        remind_days: parseInt(document.getElementById('eventRemindDays').value) || 0
     };
 
-    showLoading(true);
     try {
+        showLoading(true);
         if (editingEventId) {
-            const { error } = await supabaseClient.from('calendar_events').update(eventData).eq('id', editingEventId);
+            const { error } = await supabase.from('calendar_events').update(payload).eq('id', editingEventId);
             if (error) throw error;
-            showToast('Da cap nhat su kien!', 'success');
+            showToast('Đã cập nhật sự kiện', 'success');
         } else {
-            eventData.created_by = currentUser.id;
-            const { error } = await supabaseClient.from('calendar_events').insert(eventData);
+            const { error } = await supabase.from('calendar_events').insert(payload);
             if (error) throw error;
-            showToast('Da them su kien moi!', 'success');
+            showToast('Đã tạo sự kiện', 'success');
         }
-
-        closeEventModal();
-        await loadEvents();
-        renderCalendar();
-    } catch (err) {
-        console.error('Event submit error:', err);
-        showToast('Loi luu su kien: ' + err.message, 'error');
+        closeModal('eventModal');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-async function handleDeleteEvent() {
-    if (!editingEventId) return;
-    if (!confirm('Ban co chac chan muon xoa su kien nay?')) return;
-
-    showLoading(true);
-    try {
-        const { error } = await supabaseClient.from('calendar_events').delete().eq('id', editingEventId);
-        if (error) throw error;
-
-        showToast('Da xoa su kien!', 'success');
-        closeEventModal();
-        await loadEvents();
-        renderCalendar();
-    } catch (err) {
-        console.error('Delete event error:', err);
-        showToast('Loi xoa su kien: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============================================================
-// ACTIVITIES
-// ============================================================
-function filterActivities(filter) {
-    currentActivityFilter = filter;
-    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    document.querySelector(`.filter-btn[data-filter="${filter}"]`)?.classList.add('active');
-    renderActivities();
-}
-
-function renderActivities() {
-    const container = document.getElementById('activitiesList');
-    if (!container) return;
-
+// ===== ACTIVITIES =====
+function renderActivities(container) {
+    const filter = currentPageState.activityFilter || 'all';
     let filtered = allActivities;
-    if (currentActivityFilter !== 'all') {
-        filtered = allActivities.filter(a => a.status === currentActivityFilter);
-    }
+    if (filter !== 'all') filtered = allActivities.filter(a => a.status === filter);
 
-    if (filtered.length === 0) {
-        container.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:40px;">Chua co hoat dong nao.</p>';
-        return;
-    }
-
-    const statusColors = {
-        pending: { bg: HUAYU_THEME.goldBg, color: HUAYU_THEME.gold },
-        approved: { bg: HUAYU_THEME.greenBg, color: HUAYU_THEME.green },
-        rejected: { bg: HUAYU_THEME.primaryBg, color: HUAYU_THEME.primary },
-    };
-
-    const isAdmin = currentUser?.role === 'founder' || currentUser?.role === 'co_founder';
-
-    container.innerHTML = filtered.map(a => {
-        const sc = statusColors[a.status] || statusColors.pending;
-
-        let actionsHtml = '';
-        if (a.status === 'pending' && isAdmin) {
-            actionsHtml = `
-                <div class="activity-actions">
-                    <button class="btn-approve" onclick="reviewActivity('${a.id}', 'approved')">Phe duyet</button>
-                    <button class="btn-reject" onclick="reviewActivity('${a.id}', 'rejected')">Tu choi</button>
-                </div>
-            `;
-        }
-
-        let reviewerHtml = '';
-        if (a.reviewed_by && a.reviewer) {
-            reviewerHtml = `<div class="activity-reviewer">Phe duyet boi: ${escapeHtml(a.reviewer.full_name)}${a.reviewed_at ? ' - ' + formatDate(a.reviewed_at) : ''}</div>`;
-        }
-
-        let sourceLink = '';
-        if (a.source_url) {
-            sourceLink = `<a href="${escapeHtml(a.source_url)}" target="_blank" rel="noopener" style="color:var(--hu-gold); font-size:12px; display:inline-block; margin-top:4px;">Xem nguon →</a>`;
-        }
-
-        return `
-            <div class="activity-card">
-                <div class="activity-header">
-                    <div>
-                        <div class="activity-title">${escapeHtml(a.title)}</div>
-                        ${a.organizer ? `<div class="activity-org">To chuc: ${escapeHtml(a.organizer)}</div>` : ''}
+    const isAdmin = currentUser.is_admin;
+    container.innerHTML = `
+        <div class="activities-header">
+            <h2>Hoạt động</h2>
+            <button class="btn-primary btn-sm" onclick="openActivityModal()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Gửi hoạt động
+            </button>
+        </div>
+        <div class="activities-filters">
+            <button class="filter-btn ${filter === 'all' ? 'active' : ''}" onclick="setActivityFilter('all')">Tất cả</button>
+            <button class="filter-btn ${filter === 'pending' ? 'active' : ''}" onclick="setActivityFilter('pending')">Chờ duyệt</button>
+            <button class="filter-btn ${filter === 'approved' ? 'active' : ''}" onclick="setActivityFilter('approved')">Đã duyệt</button>
+            <button class="filter-btn ${filter === 'rejected' ? 'active' : ''}" onclick="setActivityFilter('rejected')">Từ chối</button>
+        </div>
+        <div class="activities-list">
+            ${filtered.length === 0 ? '<p style="text-align:center;color:var(--text-muted);padding:40px;">Chưa có hoạt động nào</p>' :
+            filtered.map(a => {
+                const orgName = getOrgName(a.organization || a.org_id);
+                const orgColor = getOrgColor(a.organization || a.org_id);
+                const submitter = allProfiles.find(p => p.id === a.user_id);
+                const reviewer = a.reviewed_by ? allProfiles.find(p => p.id === a.reviewed_by) : null;
+                return `
+                    <div class="activity-card">
+                        <div class="activity-header">
+                            <div>
+                                <div class="activity-title">${escapeHtml(a.title)}</div>
+                                <div class="activity-org">${escapeHtml(orgName)}</div>
+                            </div>
+                            <span class="activity-status" style="background:${getActivityStatusColor(a.status)}20;color:${getActivityStatusColor(a.status)};">${getActivityStatusLabel(a.status)}</span>
+                        </div>
+                        ${a.description ? `<div class="activity-body">${escapeHtml(a.description)}</div>` : ''}
+                        <div class="activity-meta">
+                            <span>📅 ${formatDate(a.activity_date)}</span>
+                            ${submitter ? `<span>👤 ${escapeHtml(submitter.full_name)}</span>` : ''}
+                        </div>
+                        ${reviewer ? `<div class="activity-reviewer">Duyệt bởi: ${escapeHtml(reviewer.full_name)}</div>` : ''}
+                        ${isAdmin && a.status === 'pending' ? `
+                            <div class="activity-actions">
+                                <button class="btn-approve" onclick="reviewActivity('${a.id}', 'approved')">Duyệt</button>
+                                <button class="btn-reject" onclick="reviewActivity('${a.id}', 'rejected')">Từ chối</button>
+                            </div>
+                        ` : ''}
                     </div>
-                    <span class="activity-status" style="background:${sc.bg}; color:${sc.color};">${ACTIVITY_STATUS_LABELS[a.status]}</span>
-                </div>
-                <div class="activity-body">${escapeHtml(a.description || 'Khong co mo ta.')}</div>
-                <div class="activity-meta">
-                    ${a.event_date ? `<span>Ngay: ${formatDate(a.event_date)}</span>` : ''}
-                    <span>Dang boi: ${escapeHtml(a.creator?.full_name || 'Unknown')}</span>
-                </div>
-                ${sourceLink}
-                ${reviewerHtml}
-                ${actionsHtml}
-            </div>
-        `;
-    }).join('');
+                `;
+            }).join('')}
+        </div>
+    `;
 }
 
-async function reviewActivity(activityId, newStatus) {
-    showLoading(true);
-    try {
-        const { error } = await supabaseClient
-            .from('extracurricular_activities')
-            .update({
-                status: newStatus,
-                reviewed_by: currentUser.id,
-                reviewed_at: new Date().toISOString(),
-            })
-            .eq('id', activityId);
-
-        if (error) throw error;
-
-        showToast(newStatus === 'approved' ? 'Da phe duyet hoat dong!' : 'Da tu choi hoat dong!', 'success');
-        await loadActivities();
-        renderActivities();
-    } catch (err) {
-        console.error('Review activity error:', err);
-        showToast('Loi: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
+function setActivityFilter(filter) {
+    currentPageState.activityFilter = filter;
+    renderActivities(document.getElementById('viewContainer'));
 }
 
-// ============================================================
-// ACTIVITY MODAL
-// ============================================================
 function openActivityModal() {
     const modal = document.getElementById('activityModal');
-    document.getElementById('activityForm').reset();
-    document.getElementById('activityId').value = '';
+    // Populate org dropdown
+    const orgSelect = document.getElementById('activityOrg');
+    orgSelect.innerHTML = getOrgList().map(o => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+    document.getElementById('activityTitle').value = '';
+    document.getElementById('activityDate').value = new Date().toISOString().substring(0, 10);
+    document.getElementById('activityDesc').value = '';
     modal.style.display = 'flex';
 }
 
-function closeActivityModal() {
-    document.getElementById('activityModal').style.display = 'none';
-}
-
-async function handleActivitySubmit(event) {
-    event.preventDefault();
-
+async function saveActivity() {
     const title = document.getElementById('activityTitle').value.trim();
-    if (!title) {
-        showToast('Vui long nhap ten hoat dong.', 'error');
-        return;
-    }
+    const org = document.getElementById('activityOrg').value;
+    const date = document.getElementById('activityDate').value;
+    if (!title || !org || !date) { showToast('Vui lòng nhập đầy đủ thông tin', 'error'); return; }
 
-    const activityData = {
-        title: title,
-        organizer: document.getElementById('activityOrganizer').value.trim() || null,
-        event_date: document.getElementById('activityDate').value || null,
-        source_url: document.getElementById('activitySource').value.trim() || null,
-        description: document.getElementById('activityDescription').value.trim() || null,
-        created_by: currentUser.id,
-    };
-
-    showLoading(true);
     try {
-        const { error } = await supabaseClient.from('extracurricular_activities').insert(activityData);
+        showLoading(true);
+        const { error } = await supabase.from('extracurricular_activities').insert({
+            title,
+            organization: org,
+            activity_date: date,
+            description: document.getElementById('activityDesc').value.trim(),
+            user_id: currentUser.id,
+            status: 'pending'
+        });
         if (error) throw error;
-
-        showToast('Da them hoat dong ngoai khoa!', 'success');
-        closeActivityModal();
-        await loadActivities();
-        renderActivities();
-    } catch (err) {
-        console.error('Activity submit error:', err);
-        showToast('Loi them hoat dong: ' + err.message, 'error');
+        showToast('Đã gửi hoạt động chờ duyệt', 'success');
+        closeModal('activityModal');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-// ============================================================
-// CREATE ACCOUNT (ADMIN ONLY)
-// ============================================================
+async function reviewActivity(activityId, status) {
+    try {
+        showLoading(true);
+        const { error } = await supabase.from('extracurricular_activities')
+            .update({
+                status,
+                reviewed_by: currentUser.id,
+                reviewed_at: new Date().toISOString()
+            })
+            .eq('id', activityId);
+        if (error) throw error;
+        showToast(`Đã ${status === 'approved' ? 'duyệt' : 'từ chối'} hoạt động`, 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+// ===== ADMIN PANEL =====
+function renderAdminPanel(container) {
+    if (!currentUser.is_admin) {
+        container.innerHTML = '<p style="text-align:center;padding:40px;color:var(--text-muted);">Bạn không có quyền truy cập trang này</p>';
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="admin-view-header">
+            <h2>Quản lý thành viên</h2>
+            <p>Tạo, xóa tài khoản và ủy thác vai trò quản trị</p>
+        </div>
+        <div class="admin-section">
+            <div class="admin-section-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                Tất cả thành viên (${allProfiles.length})
+            </div>
+            <div style="margin-bottom:16px;">
+                <button class="btn-primary btn-sm" onclick="openCreateAccountModal()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="20" y2="12"/></svg>
+                    Tạo tài khoản mới
+                </button>
+            </div>
+            <div class="admin-members-list">
+                ${allProfiles.map(m => `
+                    <div class="admin-member-row">
+                        <img class="admin-member-avatar" src="${m.avatar_url || getDefaultAvatar(m.full_name)}" alt="" onerror="this.src='${getDefaultAvatar()}'">
+                        <div class="admin-member-info">
+                            <div class="admin-member-name">
+                                ${escapeHtml(m.full_name || '')}
+                                <span class="role-badge ${m.is_admin ? (m.role === 'founder' ? 'founder' : 'co_founder') : 'member'}">${m.is_admin ? 'Admin' : 'Thành viên'}</span>
+                            </div>
+                            <div class="admin-member-meta">${getRoleName(m.role)} • ${getOrgName(m.organization)} • Mã NV: ${escapeHtml(m.employee_id || '')}</div>
+                        </div>
+                        <div class="admin-member-actions">
+                            ${m.id !== currentUser.id ? `
+                                ${!m.is_admin ? `<button class="btn-outline btn-sm" onclick="toggleAdminRole('${m.id}', true)" title="Cấp quyền Admin">Uỷ thác Admin</button>` :
+                                `<button class="btn-danger btn-sm" onclick="toggleAdminRole('${m.id}', false)" title="Thu hồi quyền Admin">Thu hồi</button>`}
+                                <button class="btn-danger btn-sm" onclick="deleteAccount('${m.id}')" title="Xóa tài khoản">Xóa</button>
+                            ` : '<span style="font-size:12px;color:var(--text-muted);">Bạn</span>'}
+                        </div>
+                    </div>
+                `            ).join('')}
+            </div>
+        </div>
+    `;
+}
+
 function openCreateAccountModal() {
     const modal = document.getElementById('createAccountModal');
-    document.getElementById('newFullName').value = '';
-    document.getElementById('newMemberCode').value = '';
-    document.getElementById('newRole').value = '';
-    document.getElementById('newTeam').value = '';
-    document.getElementById('newPassword').value = 'HuayuHub123';
+    // Populate dropdowns
+    document.getElementById('newAccountOrg').innerHTML = getOrgList().map(o => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+    document.getElementById('newAccountRole').innerHTML = getRoleList().map(r => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('');
+    // Clear fields
+    document.getElementById('newAccountName').value = '';
+    document.getElementById('newAccountEmpId').value = '';
+    document.getElementById('newAccountPassword').value = '';
+    document.getElementById('newAccountEmail').value = '';
+    document.getElementById('newAccountPhone').value = '';
+    document.getElementById('newAccountIsAdmin').checked = false;
     modal.style.display = 'flex';
 }
 
-function closeCreateAccountModal() {
-    document.getElementById('createAccountModal').style.display = 'none';
+async function adminCreateAccount() {
+    const name = document.getElementById('newAccountName').value.trim();
+    const empId = document.getElementById('newAccountEmpId').value.trim();
+    const password = document.getElementById('newAccountPassword').value.trim();
+    const org = document.getElementById('newAccountOrg').value;
+    const role = document.getElementById('newAccountRole').value;
+    const email = document.getElementById('newAccountEmail').value.trim();
+    const phone = document.getElementById('newAccountPhone').value.trim();
+    const isAdmin = document.getElementById('newAccountIsAdmin').checked;
+
+    if (!name || !empId || !password) {
+        showToast('Vui lòng nhập họ tên, mã nhân viên và mật khẩu', 'error');
+        return;
+    }
+
+    if (password !== empId) {
+        // We set password = employee_id by default, but admin can set different
+    }
+
+    try {
+        showLoading(true);
+        const { data, error } = await supabase.from('profiles').insert({
+            full_name: name,
+            employee_id: empId,
+            password_hash: password, // stored as employee_id equivalent for login
+            organization: org,
+            role: role,
+            email: email || null,
+            phone: phone || null,
+            is_admin: isAdmin
+        }).select();
+
+        if (error) throw error;
+        showToast(`Đã tạo tài khoản cho ${name}`, 'success');
+        closeModal('createAccountModal');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
 }
 
-// ============================================================
-// PROFILE MODAL
-// ============================================================
-function openProfileModal() {
-    if (!currentUser) return;
+async function toggleAdminRole(userId, makeAdmin) {
+    const user = allProfiles.find(p => p.id === userId);
+    if (!user) return;
+    const action = makeAdmin ? 'cấp quyền Admin cho' : 'thu hồi quyền Admin của';
+    if (!confirm(`Xác nhận ${action} ${user.full_name}?`)) return;
 
-    currentMemberProfileId = currentUser.id;
-    renderProfileModal(currentUser, true);
+    try {
+        showLoading(true);
+        const { error } = await supabase.from('profiles')
+            .update({ is_admin: makeAdmin })
+            .eq('id', userId);
+        if (error) throw error;
+        showToast(`Đã ${action} ${user.full_name}`, 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+async function deleteAccount(userId) {
+    const user = allProfiles.find(p => p.id === userId);
+    if (!user) return;
+    if (!confirm(`Xác nhận xóa tài khoản của ${user.full_name}? Hành động này không thể hoàn tác.`)) return;
+
+    try {
+        showLoading(true);
+        const { error } = await supabase.from('profiles').delete().eq('id', userId);
+        if (error) throw error;
+        showToast(`Đã xóa tài khoản ${user.full_name}`, 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+// ===== PROFILE MODAL =====
+function openProfileModal(userId) {
+    profileModalUserId = userId;
+    const user = allProfiles.find(p => p.id === userId);
+    if (!user) return;
+
+    const isOwn = userId === currentUser.id;
+    const isAdmin = currentUser.is_admin;
+
+    // Avatar
+    const avatarEl = document.getElementById('profileModalAvatar');
+    avatarEl.src = user.avatar_url || getDefaultAvatar(user.full_name);
+    avatarEl.onerror = () => avatarEl.src = getDefaultAvatar();
+
+    // Cover
+    const coverEl = document.getElementById('profileCover');
+    if (user.cover_url) {
+        coverEl.style.backgroundImage = `url(${user.cover_url})`;
+        coverEl.style.backgroundSize = 'cover';
+        coverEl.style.backgroundPosition = 'center';
+    } else {
+        coverEl.style.backgroundImage = '';
+        coverEl.style.background = 'linear-gradient(135deg, var(--hu-red) 0%, #D97706 100%)';
+    }
+
+    // Name & info
+    document.getElementById('profileModalName').textContent = user.full_name || 'Không xác định';
+    document.getElementById('profileModalRole').textContent = getRoleName(user.role) + (user.is_admin ? ' • Quản trị viên' : '');
+    document.getElementById('profileModalOrg').textContent = getOrgName(user.organization);
+
+    // Info list
+    document.getElementById('profileInfoList').innerHTML = `
+        <div class="profile-info-item">
+            <div class="profile-info-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 5L2 7"/></svg>
+            </div>
+            <div class="profile-info-text">
+                <span class="profile-info-label">Email</span>
+                <span class="profile-info-value">${escapeHtml(user.email || 'Chưa có')}</span>
+            </div>
+        </div>
+        <div class="profile-info-item">
+            <div class="profile-info-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84  0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            </div>
+            <div class="profile-info-text">
+                <span class="profile-info-label">Số điện thoại</span>
+                <span class="profile-info-value">${escapeHtml(user.phone || 'Chưa có')}</span>
+            </div>
+        </div>
+        <div class="profile-info-item">
+            <div class="profile-info-icon">
+                <svg width="18" height="18" viewBox="0 0  24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div class="profile-info-text">
+                <span class="profile-info-label">Ngày sinh</span>
+                <span class="profile-info-value">${user.birth_date ? formatDate(user.birth_date) : 'Chưa có'}</span>
+            </div>
+        </div>
+        <div class="profile-info-item">
+            <div class="profile-info-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
+            </div>
+            <div class="profile-info-text">
+                <span class="profile-info-label">Mã nhân viên</span>
+                <span class="profile-info-value">${escapeHtml(user.employee_id || 'Chưa có')}</span>
+            </div>
+        </div>
+    `;
+
+    // Bio
+    document.getElementById('profileBioText').textContent = user.bio || 'Chưa có lời giới thiệu.';
+    document.getElementById('profileBioSection').style.display = user.bio ? 'block' : 'block';
+
+    // Show/hide edit buttons
+    document.getElementById('avatarChangeBtn').style.display = isOwn ? 'flex' : 'none';
+    document.getElementById('coverChangeBtn').style.display = isOwn ? 'flex' : 'none';
+    document.getElementById('editProfileBtn').style.display = isOwn ? 'inline-flex' : 'none';
+    document.getElementById('passwordChangeSection').style.display = isOwn ? 'block' : 'none';
+
     document.getElementById('profileModal').style.display = 'flex';
 }
 
-function closeProfileModal() {
-    document.getElementById('profileModal').style.display = 'none';
-    document.getElementById('profileEditSection').style.display = 'none';
-}
-
-function toggleProfileEdit() {
-    const editSection = document.getElementById('profileEditSection');
-    const pwdSection = document.getElementById('passwordChangeSection');
-    const isVisible = editSection.style.display !== 'none';
-
-    if (!isVisible) {
-        document.getElementById('editPhone').value = currentUser.phone || '';
-        document.getElementById('editBirth').value = currentUser.birth_date || '';
-        document.getElementById('editBio').value = currentUser.bio || '';
+function openEditProfile() {
+    const user = allProfiles.find(p => p.id === currentUser.id);
+    if (!user) return;
+    const newBio = prompt('Nhập lời giới thiệu mới:', user.bio || '');
+    if (newBio !== null) {
+        updateProfileField('bio', newBio);
     }
-
-    editSection.style.display = isVisible ? 'none' : 'block';
-    if (pwdSection) pwdSection.style.display = isVisible ? 'none' : 'block';
 }
 
-async function saveProfile() {
-    const phone = document.getElementById('editPhone').value.trim();
-    const birthDate = document.getElementById('editBirth').value || null;
-    const bio = document.getElementById('editBio').value.trim();
-
-    showLoading(true);
+async function updateProfileField(field, value) {
     try {
-        const { error } = await supabaseClient
-            .from('profiles')
-            .update({
-                phone: phone || null,
-                birth_date: birthDate,
-                bio: bio || null,
-            })
+        showLoading(true);
+        const { error } = await supabase.from('profiles')
+            .update({ [field]: value })
             .eq('id', currentUser.id);
-
         if (error) throw error;
-
-        // Update local state
-        currentUser.phone = phone || null;
-        currentUser.birth_date = birthDate;
-        currentUser.bio = bio || null;
-
-        renderProfileModal(currentUser, true);
+        currentUser[field] = value;
+        const idx = allProfiles.findIndex(p => p.id === currentUser.id);
+        if (idx >= 0) allProfiles[idx][field] = value;
         updateSidebarProfile();
-        showToast('Da luu thong tin ca nhan!', 'success');
-    } catch (err) {
-        console.error('Save profile error:', err);
-        showToast('Loi luu thong tin: ' + err.message, 'error');
+        openProfileModal(currentUser.id);
+        showToast('Đã cập nhật', 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
     }
 }
 
-// ============================================================
-// MEMBER DETAIL MODAL
-// ============================================================
-function openMemberModal(memberId) {
-    const member = allMembers.find(m => m.id === memberId);
-    if (!member) return;
-
-    currentMemberProfileId = memberId;
-    renderProfileModal(member, false);
-    document.getElementById('memberModal').style.display = 'flex';
+async function uploadAvatar() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+            showLoading(true);
+            const ext = file.name.split('.').pop();
+            const path = `avatars/${currentUser.id}.${ext}`;
+            const { error: upErr } = await supabase.storage
+                .from(CONFIG.STORAGE_BUCKET)
+                .upload(path, file, { upsert: true });
+            if (upErr) throw upErr;
+            const { data: urlData } = supabase.storage
+                .from(CONFIG.STORAGE_BUCKET)
+                .getPublicUrl(path);
+            await updateProfileField('avatar_url', urlData.publicUrl);
+            showToast('Đã cập nhật ảnh đại diện', 'success');
+        } catch (e) {
+            showToast('Lỗi upload: ' + e.message, 'error');
+        } finally {
+            showLoading(false);
+        }
+    };
+    input.click();
 }
 
-function closeMemberModal() {
-    document.getElementById('memberModal').style.display = 'none';
+async function uploadCover() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+            showLoading(true);
+            const ext = file.name.split('.').pop();
+            const path = `covers/${currentUser.id}.${ext}`;
+            const { error: upErr } = await supabase.storage
+                .from(CONFIG.STORAGE_BUCKET)
+                .upload(path, file, { upsert: true });
+            if (upErr) throw upErr;
+            const { data: urlData } = supabase.storage
+                .from(CONFIG.STORAGE_BUCKET)
+                .getPublicUrl(path);
+            await updateProfileField('cover_url', urlData.publicUrl);
+            showToast('Đã cập nhật ảnh bìa', 'success');
+        } catch (e) {
+            showToast('Lỗi upload: ' + e.message, 'error');
+        } finally {
+            showLoading(false);
+        }
+    };
+    input.click();
 }
 
-// ============================================================
-// AVATAR & COVER UPLOAD
-// ============================================================
-async function handleAvatarUpload(event) {
+async function changePassword() {
+    const currentPw = document.getElementById('currentPassword').value;
+    const newPw = document.getElementById('newPassword').value;
+    const confirmPw = document.getElementById('confirmPassword').value;
+
+    if (!currentPw || !newPw || !confirmPw) { showToast('Vui lòng nhập đầy đủ', 'error'); return; }
+    if (currentPw !== currentUser.employee_id) { showToast('Mật khẩu hiện tại không đúng', 'error'); return; }
+    if (newPw !== confirmPw) { showToast('Xác nhận mật khẩu không khớp', 'error'); return; }
+    if (newPw.length < 4) { showToast('Mật khẩu mới quá ngắn', 'error'); return; }
+
+    try {
+        showLoading(true);
+        const { error } = await supabase.from('profiles')
+            .update({ employee_id: newPw })
+            .eq('id', currentUser.id);
+        if (error) throw error;
+        currentUser.employee_id = newPw;
+        sessionStorage.setItem('huayu_session', JSON.stringify({ user: currentUser }));
+        document.getElementById('currentPassword').value = '';
+        document.getElementById('newPassword').value = '';
+        document.getElementById('confirmPassword').value = '';
+        showToast('Đã đổi mật khẩu thành công', 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+// ===== SETTINGS =====
+function openSettingsModal() {
+    if (!currentUser.is_admin) return;
+    document.getElementById('settingsSiteName').value = siteSettings.site_name || '';
+    document.getElementById('settingsSlogan').value = siteSettings.slogan || '';
+    const logoPreview = document.getElementById('logoPreview');
+    if (siteSettings.logo_url) {
+        logoPreview.src = siteSettings.logo_url;
+        logoPreview.style.display = '';
+    } else {
+        logoPreview.style.display = 'none';
+    }
+    const authBgPreview = document.getElementById('authBgPreview');
+    if (siteSettings.auth_bg_url) {
+        authBgPreview.src = siteSettings.auth_bg_url;
+        authBgPreview.style.display = '';
+    } else {
+        authBgPreview.style.display = 'none';
+    }
+    document.getElementById('settingsModal').style.display = 'flex';
+}
+
+async function handleLogoUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-        showToast('Vui long chon file anh (JPG, PNG, GIF).', 'error');
-        return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('Anh qua lon. Vui long chon anh duoi 5MB.', 'error');
-        return;
-    }
-
-    showLoading(true);
     try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `avatars/${currentUser.id}_${Date.now()}.${fileExt}`;
-
-        const { error: uploadError } = await supabaseClient.storage
-            .from('huayu-hub-assets')
-            .upload(fileName, file, { upsert: true });
-
-        if (uploadError) {
-            // Try to create bucket if not exists
-            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
-                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
-                return;
-            }
-            throw uploadError;
-        }
-
-        const { data: urlData } = supabaseClient.storage
-            .from('huayu-hub-assets')
-            .getPublicUrl(fileName);
-
-        const publicUrl = urlData?.publicUrl;
-        if (!publicUrl) throw new Error('Khong the lay URL anh.');
-
-        // Update profile
-        const { error: updateError } = await supabaseClient
-            .from('profiles')
-            .update({ avatar_url: publicUrl })
-            .eq('id', currentUser.id);
-
-        if (updateError) throw updateError;
-
-        // Update local
-        currentUser.avatar_url = publicUrl;
-        renderProfileModal(currentUser, true);
-        updateSidebarProfile();
-        showToast('Da cap nhat anh dai dien!', 'success');
-    } catch (err) {
-        console.error('Avatar upload error:', err);
-        showToast('Loi tai anh: ' + err.message, 'error');
+        showLoading(true);
+        const ext = file.name.split('.').pop();
+        const path = `site/logo.${ext}`;
+        const { error } = await supabase.storage.from(CONFIG.STORAGE_BUCKET).upload(path, file, { upsert: true });
+        if (error) throw error;
+        const { data } = supabase.storage.from(CONFIG.STORAGE_BUCKET).getPublicUrl(path);
+        document.getElementById('logoPreview').src = data.publicUrl;
+        document.getElementById('logoPreview').style.display = '';
+        siteSettings.logo_url = data.publicUrl;
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
-        event.target.value = '';
     }
 }
 
-async function handleCoverUpload(event) {
+async function handleAuthBgUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-        showToast('Vui long chon file anh.', 'error');
-        return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('Anh qua lon. Vui long chon anh duoi 5MB.', 'error');
-        return;
-    }
-
-    showLoading(true);
     try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `covers/${currentUser.id}_${Date.now()}.${fileExt}`;
-
-        const { error: uploadError } = await supabaseClient.storage
-            .from('huayu-hub-assets')
-            .upload(fileName, file, { upsert: true });
-
-        if (uploadError) {
-            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
-                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
-                return;
-            }
-            throw uploadError;
-        }
-
-        const { data: urlData } = supabaseClient.storage
-            .from('huayu-hub-assets')
-            .getPublicUrl(fileName);
-
-        const publicUrl = urlData?.publicUrl;
-        if (!publicUrl) throw new Error('Khong the lay URL anh.');
-
-        const { error: updateError } = await supabaseClient
-            .from('profiles')
-            .update({ cover_url: publicUrl })
-            .eq('id', currentUser.id);
-
-        if (updateError) throw updateError;
-
-        currentUser.cover_url = publicUrl;
-        renderProfileModal(currentUser, true);
-        showToast('Da cap nhat anh bia!', 'success');
-    } catch (err) {
-        console.error('Cover upload error:', err);
-        showToast('Loi tai anh bia: ' + err.message, 'error');
+        showLoading(true);
+        const ext = file.name.split('.').pop();
+        const path = `site/auth_bg.${ext}`;
+        const { error } = await supabase.storage.from(CONFIG.STORAGE_BUCKET).upload(path, file, { upsert: true });
+        if (error) throw error;
+        const { data } = supabase.storage.from(CONFIG.STORAGE_BUCKET).getPublicUrl(path);
+        document.getElementById('authBgPreview').src = data.publicUrl;
+        document.getElementById('authBgPreview').style.display = '';
+        siteSettings.auth_bg_url = data.publicUrl;
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
     } finally {
         showLoading(false);
-        event.target.value = '';
     }
 }
 
-// ============================================================
-// MEMBER DETAIL MODAL
-// ============================================================
-function renderProfileModal(profile, isSelf) {
-    const avatarUrl = profile.avatar_url || generateAvatarDataURL(profile.full_name);
-    const coverUrl = profile.cover_url || '';
-    const roleText = getRoleLabel(profile.role) + (profile.team ? ' - ' + getTeamLabel(profile.team) : '');
+async function saveSettings() {
+    try {
+        showLoading(true);
+        const payload = {
+            id: 1,
+            site_name: document.getElementById('settingsSiteName').value.trim() || 'HUAYU HUB',
+            slogan: document.getElementById('settingsSlogan').value.trim(),
+            logo_url: siteSettings.logo_url || null,
+            auth_bg_url: siteSettings.auth_bg_url || null
+        };
+        const { error } = await supabase.from('site_settings').upsert(payload);
+        if (error) throw error;
+        siteSettings = payload;
+        applySiteSettings();
+        closeModal('settingsModal');
+        showToast('Đã lưu cài đặt', 'success');
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    } finally {
+        showLoading(false);
+    }
+}
 
-    // Prefix: "profile" for self modal, "member" for member modal
-    const prefix = isSelf ? 'profile' : 'member';
-    const modalPrefix = isSelf ? 'profileModal' : 'memberModal';
+// ===== COMMENTS =====
+async function openCommentsModal(postId) {
+    currentPostIdForComments = postId;
+    const modal = document.getElementById('commentsModal');
+    await loadComments(postId);
+    modal.style.display = 'flex';
+}
 
-    // Set cover
-    const coverEl = document.getElementById(isSelf ? 'profileCover' : 'memberCover');
-    if (coverEl) {
-        if (coverUrl) {
-            coverEl.style.background = `linear-gradient(135deg, var(--hu-red) 0%, var(--hu-gold) 100%), url('${escapeHtml(coverUrl)}')`;
-            coverEl.style.backgroundSize = 'cover';
-            coverEl.style.backgroundPosition = 'center';
-            coverEl.style.backgroundBlendMode = 'multiply';
-        } else {
-            coverEl.style.background = 'linear-gradient(135deg, var(--hu-red) 0%, var(--hu-gold) 100%)';
+async function loadComments(postId) {
+    try {
+        const { data, error } = await supabase.from('post_comments')
+            .select('*')
+            .eq('post_id', postId)
+            .order('created_at', { ascending: true });
+        if (error) throw error;
+        const list = document.getElementById('commentsList');
+        if (!data || data.length === 0) {
+            list.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:20px;">Chưa có bình luận nào</p>';
+            return;
         }
-    }
-
-    // Set avatar
-    const avatarEl = document.getElementById(modalPrefix + 'Avatar');
-    if (avatarEl) {
-        avatarEl.src = avatarUrl;
-        avatarEl.onerror = () => { avatarEl.src = generateAvatarDataURL(profile.full_name); };
-    }
-
-    // Show/hide upload buttons (only for self)
-    const avatarBtn = document.getElementById('avatarChangeBtn');
-    const coverBtn = document.getElementById('coverChangeBtn');
-    if (avatarBtn) avatarBtn.style.display = isSelf ? 'flex' : 'none';
-    if (coverBtn) coverBtn.style.display = isSelf ? 'flex' : 'none';
-
-    // Set text info
-    const nameEl = document.getElementById(modalPrefix + 'Name');
-    const roleEl = document.getElementById(modalPrefix + 'Role');
-    const teamEl = document.getElementById(modalPrefix + 'Team');
-    if (nameEl) nameEl.textContent = profile.full_name || 'Unknown';
-    if (roleEl) roleEl.textContent = roleText;
-    if (teamEl) teamEl.textContent = profile.email || '';
-
-    // Set info fields - using prefix for both modals
-    const codeEl = document.getElementById(prefix + 'Code');
-    const birthEl = document.getElementById(prefix + 'Birth');
-    const phoneEl = document.getElementById(prefix + 'Phone');
-    const emailEl = document.getElementById(prefix + 'Email');
-    const bioEl = document.getElementById(prefix + 'Bio');
-
-    if (codeEl) codeEl.textContent = profile.member_code || '-';
-    if (birthEl) birthEl.textContent = profile.birth_date ? formatDate(profile.birth_date) : 'Chua cap nhat';
-    if (phoneEl) phoneEl.textContent = profile.phone || 'Chua cap nhat';
-    if (emailEl) emailEl.textContent = profile.email || '-';
-    if (bioEl) bioEl.textContent = profile.bio || 'Chua co gioi thieu.';
-
-    // Set edit button visibility
-    const editBtn = document.getElementById('editProfileBtn');
-    if (editBtn) editBtn.style.display = isSelf ? 'inline-block' : 'none';
-}
-
-// ============================================================
-// SEARCH
-// ============================================================
-function handleSearch(query) {
-    query = query.toLowerCase().trim();
-    if (!query) {
-        // Re-render current view
-        const activeView = document.querySelector('.nav-item.active')?.dataset.view;
-        if (activeView) switchView(activeView);
-        return;
-    }
-
-    // Search across all data types
-    const matchedMembers = allMembers.filter(m =>
-        m.full_name?.toLowerCase().includes(query) ||
-        m.member_code?.toLowerCase().includes(query) ||
-        getRoleLabel(m.role).toLowerCase().includes(query)
-    );
-
-    const matchedTasks = allTasks.filter(t =>
-        t.title?.toLowerCase().includes(query) ||
-        t.description?.toLowerCase().includes(query)
-    );
-
-    const matchedPosts = allPosts.filter(p =>
-        p.content?.toLowerCase().includes(query) ||
-        p.title?.toLowerCase().includes(query)
-    );
-
-    const matchedActivities = allActivities.filter(a =>
-        a.title?.toLowerCase().includes(query) ||
-        a.description?.toLowerCase().includes(query)
-    );
-
-    // For now, just switch to the most relevant view
-    if (matchedTasks.length > 0 && currentBoardTab !== 'tasks') {
-        switchBoardTab('tasks');
-    } else if (matchedPosts.length > 0 && currentBoardTab !== 'posts') {
-        switchBoardTab('posts');
+        list.innerHTML = data.map(c => {
+            const author = allProfiles.find(p => p.id === c.user_id);
+            return `
+                <div class="comment-item">
+                    <img class="comment-avatar" src="${author?.avatar_url || getDefaultAvatar(author?.full_name)}" alt="" onerror="this.src='${getDefaultAvatar()}'">
+                    <div class="comment-body">
+                        <div class="comment-author">${escapeHtml(author?.full_name || 'Không xác định')}</div>
+                        <div class="comment-text">${escapeHtml(c.content)}</div>
+                        <div class="comment-time">${formatRelativeTime(c.created_at)}</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch (e) {
+        console.error('Load comments error:', e);
     }
 }
 
-// ============================================================
-// TOAST & LOADING
-// ============================================================
-function showToast(message, type = 'info') {
-    const container = document.getElementById('toastContainer');
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-    container.appendChild(toast);
+async function postComment() {
+    const input = document.getElementById('commentInput');
+    const content = input.value.trim();
+    if (!content) return;
+    try {
+        const { error } = await supabase.from('post_comments').insert({
+            post_id: currentPostIdForComments,
+            user_id: currentUser.id,
+            content
+        });
+        if (error) throw error;
+        input.value = '';
+        await loadComments(currentPostIdForComments);
+    } catch (e) {
+        showToast('Lỗi: ' + e.message, 'error');
+    }
+}
 
-    setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateX(120%)';
-        setTimeout(() => toast.remove(), 300);
-    }, 4000);
+// ===== UTILITIES =====
+function closeModal(modalId) {
+    document.getElementById(modalId).style.display = 'none';
 }
 
 function showLoading(show) {
     document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
 }
 
-// ============================================================
-// CLOSE MODALS ON OVERLAY CLICK
-// ============================================================
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateX(30px)';
+        toast.style.transition = 'all 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
+}
+
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function getDefaultAvatar(name) {
+    const initial = name ? name.charAt(0).toUpperCase() : 'U';
+    return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="%23F5F0E8"/><text x="20" y="26" text-anchor="middle" font-size="16" fill="%23A8A29E">${initial}</text></svg>`;
+}
+
+function formatDate(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
+function formatRelativeTime(dateStr) {
+    if (!dateStr) return '';
+    const now = new Date();
+    const past = new Date(dateStr);
+    const diffMs = now - past;
+    const diffMin = Math.floor(diffMs / 60000);
+    const diffHr = Math.floor(diffMs / 3600000);
+    const diffDay = Math.floor(diffMs / 86400000);
+    if (diffMin < 1) return 'Vừa xong';
+    if (diffMin < 60) return `${diffMin} phút trước`;
+    if (diffHr < 24) return `${diffHr} giờ trước`;
+    if (diffDay < 7) return `${diffDay} ngày trước`;
+    return formatDate(dateStr);
+}
+
+function getMonthShort(monthIdx) {
+    const months = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12'];
+    return months[monthIdx] || '';
+}
+
+// Close modal on overlay click
 document.addEventListener('click', (e) => {
     if (e.target.classList.contains('modal-overlay')) {
         e.target.style.display = 'none';
     }
 });
 
-// Escape key to close modals
-document.addEventListener('keydown', (e) => {
+// Close modal on Escape
+document.addEventListener('keydown', (e) =>    {
     if (e.key === 'Escape') {
         document.querySelectorAll('.modal-overlay').forEach(m => {
-            if (m.style.display !== 'none') {
-                m.style.display = 'none';
-            }
+            if (m.style.display === 'flex') m.style.display = 'none';
         });
     }
 });
-
-// ============================================================
-// SITE SETTINGS (Logo, Tagline) - Stored in localStorage + Supabase
-// ============================================================
-function loadSiteSettings() {
-    // Load from localStorage for instant display
-    const savedLogo = localStorage.getItem('huayu_site_logo');
-    const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
-    const savedBg = localStorage.getItem('huayu_site_bg');
-
-    applySiteLogo(savedLogo || '');
-    applySiteTagline(savedTagline);
-    applySiteBackground(savedBg || '');
-
-    // Also try to load from Supabase (if site_settings table exists)
-    if (supabaseClient) {
-        supabaseClient.from('site_settings').select('*').limit(1).then(({ data }) => {
-            if (data && data.length > 0) {
-                const settings = data[0];
-                if (settings.logo_url) {
-                    applySiteLogo(settings.logo_url);
-                    localStorage.setItem('huayu_site_logo', settings.logo_url);
-                }
-                if (settings.tagline) {
-                    applySiteTagline(settings.tagline);
-                    localStorage.setItem('huayu_site_tagline', settings.tagline);
-                }
-                if (settings.background_url) {
-                    applySiteBackground(settings.background_url);
-                    localStorage.setItem('huayu_site_bg', settings.background_url);
-                }
-            }
-        }).catch(() => {
-            // Table might not exist yet - that's OK, use localStorage
-        });
-    }
-}
-
-function applySiteLogo(logoUrl) {
-    const siteLogo = document.getElementById('siteLogo');
-    const appLogo = document.getElementById('appLogo');
-    const fallbackLogo = document.getElementById('fallbackLogo');
-
-    if (logoUrl) {
-        if (siteLogo) { siteLogo.src = logoUrl; siteLogo.style.display = 'block'; }
-        if (appLogo) { appLogo.src = logoUrl; appLogo.style.display = 'block'; }
-        if (fallbackLogo) fallbackLogo.style.display = 'none';
-    } else {
-        if (siteLogo) siteLogo.style.display = 'none';
-        if (appLogo) appLogo.style.display = 'none';
-        if (fallbackLogo) fallbackLogo.style.display = 'flex';
-    }
-}
-
-function applySiteTagline(tagline) {
-    const siteTagline = document.getElementById('siteTagline');
-    const appTagline = document.getElementById('appTagline');
-    if (siteTagline) siteTagline.textContent = tagline;
-    if (appTagline) appTagline.textContent = tagline;
-}
-
-function openSettingsModal() {
-    if (!currentUser || currentUser.role !== 'founder') {
-        showToast('Chi Admin moi co the thay doi cai dat website.', 'error');
-        return;
-    }
-
-    const modal = document.getElementById('settingsModal');
-    const savedLogo = localStorage.getItem('huayu_site_logo') || '';
-    const savedTagline = localStorage.getItem('huayu_site_tagline') || 'Cung nhau lon khoen - Cung nhau toa sang';
-    const savedBg = localStorage.getItem('huayu_site_bg') || '';
-
-    const preview = document.getElementById('settingsLogoPreview');
-    if (preview) preview.src = savedLogo || '';
-
-    const bgPreview = document.getElementById('settingsBgPreview');
-    if (bgPreview) bgPreview.src = savedBg || '';
-
-    const taglineInput = document.getElementById('settingsTaglineInput');
-    if (taglineInput) taglineInput.value = savedTagline;
-
-    modal.style.display = 'flex';
-}
-
-function closeSettingsModal() {
-    document.getElementById('settingsModal').style.display = 'none';
-}
-
-async function handleLogoUpload(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-        showToast('Vui long chon file anh (JPG, PNG, GIF, SVG).', 'error');
-        return;
-    }
-
-    if (file.size > 3 * 1024 * 1024) {
-        showToast('Logo qua lon. Vui long chon anh duoi 3MB.', 'error');
-        return;
-    }
-
-    showLoading(true);
-    try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `logo/site_logo_${Date.now()}.${fileExt}`;
-
-        const { error: uploadError } = await supabaseClient.storage
-            .from('huayu-hub-assets')
-            .upload(fileName, file, { upsert: true });
-
-        if (uploadError) {
-            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
-                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
-                return;
-            }
-            throw uploadError;
-        }
-
-        const { data: urlData } = supabaseClient.storage
-            .from('huayu-hub-assets')
-            .getPublicUrl(fileName);
-
-        const publicUrl = urlData?.publicUrl;
-        if (!publicUrl) throw new Error('Khong the lay URL logo.');
-
-        // Save to localStorage
-        localStorage.setItem('huayu_site_logo', publicUrl);
-
-        // Try to save to Supabase
-        try {
-            await supabaseClient.from('site_settings').upsert({
-                id: 1,
-                logo_url: publicUrl,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'id' });
-        } catch (e) {
-            // Table might not exist - localStorage is the fallback
-            console.warn('site_settings table not available, using localStorage only.');
-        }
-
-        applySiteLogo(publicUrl);
-
-        // Update preview
-        const preview = document.getElementById('settingsLogoPreview');
-        if (preview) preview.src = publicUrl;
-
-        showToast('Da cap nhat logo website!', 'success');
-    } catch (err) {
-        console.error('Logo upload error:', err);
-        showToast('Loi tai logo: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-        event.target.value = '';
-    }
-}
-
-async function saveTagline() {
-    const newTagline = document.getElementById('settingsTaglineInput').value.trim();
-    if (!newTagline) {
-        showToast('Vui long nhap khau hieu.', 'error');
-        return;
-    }
-
-    // Save to localStorage
-    localStorage.setItem('huayu_site_tagline', newTagline);
-
-    // Try to save to Supabase
-    try {
-        await supabaseClient.from('site_settings').upsert({
-            id: 1,
-            tagline: newTagline,
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'id' });
-    } catch (e) {
-        console.warn('site_settings table not available, using localStorage only.');
-    }
-
-    applySiteTagline(newTagline);
-    showToast('Da luu khau hieu website!', 'success');
-}
-
-async function handleBgUpload(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-        showToast('Vui long chon file anh (JPG, PNG, GIF).', 'error');
-        return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('Anh nen qua lon. Vui long chon anh duoi 5MB.', 'error');
-        return;
-    }
-
-    showLoading(true);
-    try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `background/login_bg_${Date.now()}.${fileExt}`;
-
-        const { error: uploadError } = await supabaseClient.storage
-            .from('huayu-hub-assets')
-            .upload(fileName, file, { upsert: true });
-
-        if (uploadError) {
-            if (uploadError.message?.includes('bucket') || uploadError.message?.includes('not found')) {
-                showToast('Vui long tao bucket "huayu-hub-assets" trong Supabase Storage truoc.', 'error');
-                return;
-            }
-            throw uploadError;
-        }
-
-        const { data: urlData } = supabaseClient.storage
-            .from('huayu-hub-assets')
-            .getPublicUrl(fileName);
-
-        const publicUrl = urlData?.publicUrl;
-        if (!publicUrl) throw new Error('Khong the lay URL anh nen.');
-
-        // Save to localStorage
-        localStorage.setItem('huayu_site_bg', publicUrl);
-
-        // Try to save to Supabase
-        try {
-            await supabaseClient.from('site_settings').upsert({
-                id: 1,
-                background_url: publicUrl,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'id' });
-        } catch (e) {
-            console.warn('site_settings table not available, using localStorage only.');
-        }
-
-        applySiteBackground(publicUrl);
-
-        // Update preview
-        const preview = document.getElementById('settingsBgPreview');
-        if (preview) preview.src = publicUrl;
-
-        showToast('Da cap nhat anh nen trang dang nhap!', 'success');
-    } catch (err) {
-        console.error('Background upload error:', err);
-        showToast('Loi tai anh nen: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-        event.target.value = '';
-    }
-}
-
-function applySiteBackground(bgUrl) {
-    let bgImg = document.getElementById('authBgImage');
-    if (!bgImg) {
-        bgImg = document.createElement('img');
-        bgImg.id = 'authBgImage';
-        bgImg.alt = '';
-        bgImg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;';
-        document.getElementById('authScreen')?.prepend(bgImg);
-    }
-    if (bgImg) {
-        if (bgUrl) {
-            bgImg.src = bgUrl;
-            bgImg.style.display = 'block';
-        } else {
-            bgImg.style.display = 'none';
-        }
-    }
-}
-
-// ============================================================
-// ADMIN CREATE ACCOUNT - Auto-confirm via signUp
-// ============================================================
-async function handleCreateAccount(event) {
-    event.preventDefault();
-
-    const fullName = document.getElementById('newFullName').value.trim();
-    const memberCode = document.getElementById('newMemberCode').value.trim().toUpperCase();
-    const role = document.getElementById('newRole').value;
-    const team = document.getElementById('newTeam').value || null;
-    const password = document.getElementById('newPassword').value || 'HuayuHub123';
-
-    if (!fullName || !memberCode || !role) {
-        showToast('Vui long dien day du thong tin.', 'error');
-        return;
-    }
-
-    // Generate email from member_code
-    const email = memberCode.toLowerCase() + '@huayuhub.com';
-
-    showLoading(true);
-    try {
-        // Create auth user via signUp
-        const { data: signUpData, error: signUpError } = await supabaseClient.auth.signUp({
-            email: email,
-            password: password,
-            options: {
-                data: {
-                    full_name: fullName,
-                    member_code: memberCode,
-                }
-            }
-        });
-
-        if (signUpError) throw signUpError;
-
-        const newUserId = signUpData.user?.id;
-        if (!newUserId) throw new Error('Khong the tao tai khoan. Vui long thu lai.');
-
-        // Wait for trigger to create profile
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        // Update profile with role and team
-        const { error: updateError } = await supabaseClient
-            .from('profiles')
-            .update({
-                full_name: fullName,
-                member_code: memberCode,
-                role: role,
-                team: team,
-            })
-            .eq('id', newUserId);
-
-        if (updateError) {
-            // Try insert if update fails
-            const { error: insertError } = await supabaseClient
-                .from('profiles')
-                .insert({
-                    id: newUserId,
-                    email: email,
-                    full_name: fullName,
-                    member_code: memberCode,
-                    role: role,
-                    team: team,
-                });
-            if (insertError) {
-                console.error('Profile insert error:', insertError);
-                showToast('Tai khoan da tao nhung loi cap nhat profile.', 'error');
-            }
-        }
-
-        showToast(`Da tao tai khoan cho ${fullName}! Mat khau: ${password}`, 'success');
-        closeCreateAccountModal();
-        await loadMembers();
-        renderOrgTree();
-    } catch (err) {
-        console.error('Create account error:', err);
-        showToast('Loi tao tai khoan: ' + err.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
-// Load site settings on page load
-window.addEventListener('load', loadSiteSettings);
