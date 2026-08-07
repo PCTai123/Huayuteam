@@ -22,15 +22,37 @@ let profileModalUserId = null;
 
 // ===== INIT =====
 document.addEventListener('DOMContentLoaded', async () => {
+    // Check if Supabase library loaded
+    if (!window.supabase) {
+        console.warn('Supabase library chua tai xong. Cho 1s roi thu lai...');
+        await new Promise(r => setTimeout(r, 1200));
+    }
+    
+    // Check if CONFIG exists
+    if (typeof CONFIG === 'undefined') {
+        showSupabaseMissingError('File config.js chua duoc tai. Vui long dam bao config.js duoc load truoc app.js trong index.html.');
+        return;
+    }
+    
+    // Check if config is still placeholder
+    const isPlaceholder = CONFIG.SUPABASE_URL.includes('xxxxxxxx') || CONFIG.SUPABASE_ANON_KEY.includes('...');
+    if (isPlaceholder) {
+        showSupabaseMissingError(
+            'Chua cau hinh Supabase. Vui long mo file config.js va thay SUPABASE_URL va SUPABASE_ANON_KEY bang thong tin that tu Supabase Dashboard.'
+        );
+        return;
+    }
+    
     try {
         supabase = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
         await loadSiteSettings();
         applySiteSettings();
     } catch (e) {
         console.error('Supabase init error:', e);
-        showToast('Không thể kết nối Supabase. Kiểm tra config.js', 'error');
+        showSupabaseMissingError('Khong the ket noi Supabase: ' + e.message);
         return;
     }
+    
     // Auto-login if session exists
     const savedSession = sessionStorage.getItem('huayu_session');
     if (savedSession) {
@@ -101,6 +123,55 @@ function getActivityStatusLabel(status) {
 function getActivityStatusColor(status) {
     const map = { pending: '#D97706', approved: '#059669', rejected: '#B91C1C' };
     return map[status] || '#D97706';
+}
+
+// ===== AUTH =====
+function showSupabaseMissingError(msg) {
+    const errorDiv = document.getElementById('loginError');
+    if (errorDiv) {
+        errorDiv.textContent = msg;
+        errorDiv.style.display = 'block';
+    }
+    console.error(msg);
+}
+
+// ===== DEMO MODE (chay thu khong can Supabase) =====
+async function enterDemoMode() {
+    // Mock data
+    allProfiles = [
+        { id: 'demo-admin', full_name: 'Nguyen Van Admin', employee_id: 'ADMIN001', email: 'admin@huayu.vn', phone: '0901234567', organization: 'ban_hoat_dong', role: 'truong_ban', is_admin: true, bio: 'Quan tri vien he thong HUAYU HUB', avatar_url: '', cover_url: '', birth_date: '1990-01-01', created_at: new Date().toISOString() },
+        { id: 'demo-member', full_name: 'Tran Thi Member', employee_id: 'MEM001', email: 'member@huayu.vn', phone: '0912345678', organization: 'ban_truyen_thong', role: 'thanh_vien', is_admin: false, bio: 'Thanh vien moi cua team Truyen thong', avatar_url: '', cover_url: '', birth_date: '1995-05-05', created_at: new Date().toISOString() },
+        { id: 'demo-2', full_name: 'Le Van C', employee_id: 'MEM002', email: '', phone: '', organization: 'ban_ky_thuat', role: 'thanh_vien', is_admin: false, bio: '', avatar_url: '', cover_url: '', birth_date: '', created_at: new Date().toISOString() },
+        { id: 'demo-3', full_name: 'Pham Thi D', employee_id: 'MEM003', email: '', phone: '', organization: 'ban_doanh_nghiep', role: 'pho_ban', is_admin: false, bio: '', avatar_url: '', cover_url: '', birth_date: '', created_at: new Date().toISOString() },
+    ];
+    allTasks = [
+        { id: 'demo-task-1', title: 'Lap ke hoach tuan', description: 'Lap ke hoach hoat dong cho tuan toi', assignee_id: 'demo-member', priority: 'high', status: 'todo', deadline: '2026-08-15', created_at: new Date().toISOString() },
+        { id: 'demo-task-2', title: 'Viet bai PR', description: 'Viet bai pr cho su kien sap toi', assignee_id: 'demo-admin', priority: 'medium', status: 'in_progress', deadline: '2026-08-10', created_at: new Date().toISOString() },
+        { id: 'demo-task-3', title: 'Hop BDH', description: 'Hop ban dieu hanh dinh ky', assignee_id: 'demo-admin', priority: 'urgent', status: 'review', deadline: '2026-08-08', created_at: new Date().toISOString() },
+    ];
+    allPosts = [
+        { id: 'demo-post-1', user_id: 'demo-admin', content: 'Chao moi nguoi! HUAYU HUB da chinh thuc khoi dong. Hay cung nhau xay dung cong dong tot dep!', category: 'announcement', created_at: new Date(Date.now() - 86400000).toISOString() },
+        { id: 'demo-post-2', user_id: 'demo-member', content: 'Toi rat vui duoc tham gia team. Mong moi nguoi chi bao nhieu!', category: 'general', created_at: new Date(Date.now() - 3600000).toISOString() },
+    ];
+    allEvents = [
+        { id: 'demo-event-1', title: 'Hop tong ket thang 8', description: 'Hop tong ket hoat dong thang 8', start_date: '2026-08-30', end_date: '2026-08-30', location: 'Phong hop chinh', org_id: 'ban_hoat_dong', remind_days: 3, created_by: 'demo-admin', created_at: new Date().toISOString() },
+        { id: 'demo-event-2', title: 'Team building', description: 'Hoat dong team building hang nam', start_date: '2026-09-15', end_date: '2026-09-17', location: 'Resort Da Lat', org_id: 'ban_truyen_thong', remind_days: 7, created_by: 'demo-admin', created_at: new Date().toISOString() },
+    ];
+    allActivities = [
+        { id: 'demo-act-1', title: 'Tham gia cuoc thi Hackathon', description: 'Dang ky doi thi cuoc thi Hackathon', organization: 'ban_ky_thuat', activity_date: '2026-08-20', user_id: 'demo-member', status: 'pending', reviewed_by: null, reviewed_at: null, created_at: new Date().toISOString() },
+    ];
+    siteSettings = { site_name: 'HUAYU HUB (Demo)', slogan: 'He thong quan ly to chuc', logo_url: '', auth_bg_url: '' };
+    
+    currentUser = allProfiles[0]; // Login as admin
+    sessionStorage.setItem('huayu_session', JSON.stringify({ user: currentUser }));
+    applySiteSettings();
+    document.getElementById('authScreen').style.display = 'none';
+    document.getElementById('appScreen').style.display = 'flex';
+    document.getElementById('adminNavSection').style.display = 'flex';
+    document.getElementById('settingsBtn').style.display = 'flex';
+    updateSidebarProfile();
+    switchView('dashboard');
+    showToast('Chao mung den chế độ Demo! (Khong luu du lieu)', 'success');
 }
 
 // ===== AUTH =====
